@@ -328,7 +328,7 @@ async function getVault(env) {
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key, x-admin-key',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key, x-admin-key, x-client-id',
 };
 
 function jsonResponse(data, status = 200) {
@@ -568,6 +568,255 @@ async function sendTelegramAlert(env, { key, status, url, error, captureGuide = 
 }
 
 // =========================================================================
+// 4B. OPENROUTER DYNAMIC KV CONFIG & AUTO-FREE DISCOVERY (15m KV Cache)
+// =========================================================================
+
+const OPENROUTER_CONFIG_KEY = 'openrouter_config';
+const OPENROUTER_AUTO_FREE_CACHE_KEY = 'openrouter_auto_free_cache';
+const OPENROUTER_AUTO_FREE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+
+async function getOpenRouterConfig(env) {
+  let raw = null;
+  if (env && env.VAULT_KV) {
+    try {
+      const val = await env.VAULT_KV.get(OPENROUTER_CONFIG_KEY, 'text');
+      if (val) raw = JSON.parse(val);
+    } catch (err) {
+      console.error('[AI Proxy] Failed to parse openrouter_config from KV:', err.message);
+      raw = null;
+    }
+  } else {
+    raw = memoryStore.get(OPENROUTER_CONFIG_KEY) || null;
+  }
+
+  if (!raw || typeof raw !== 'object') return null;
+
+  const keys = Array.isArray(raw.keys)
+    ? raw.keys.map((k) => (typeof k === 'string' ? k.trim() : '')).filter(Boolean)
+    : [];
+  const models = Array.isArray(raw.models)
+    ? raw.models.map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean)
+    : [];
+  const paidFallbackModel =
+    typeof raw.paid_fallback_model === 'string' ? raw.paid_fallback_model.trim() : '';
+
+  return {
+    keys,
+    models,
+    paid_fallback_model: paidFallbackModel,
+    auto_discover_free: Boolean(raw.auto_discover_free),
+  };
+}
+
+async function getAutoDiscoveredFreeModels(env) {
+  const now = Date.now();
+  let cached = null;
+  if (env && env.VAULT_KV) {
+    cached = await env.VAULT_KV.get(OPENROUTER_AUTO_FREE_CACHE_KEY, 'json').catch(() => null);
+  } else {
+    cached = memoryStore.get(OPENROUTER_AUTO_FREE_CACHE_KEY) || null;
+  }
+
+  if (
+    cached &&
+    Array.isArray(cached.models) &&
+    cached.models.length > 0 &&
+    now - (cached.fetchedAt || 0) < OPENROUTER_AUTO_FREE_TTL_MS
+  ) {
+    return cached.models;
+  }
+
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/models');
+    if (!res.ok) throw new Error(`OpenRouter /models HTTP ${res.status}`);
+    const json = await res.json();
+    const list = Array.isArray(json?.data) ? json.data : [];
+
+    const isTextChatModel = (m) => {
+      if (!m || !m.id) return false;
+      const id = m.id.toLowerCase();
+      if (/embed|guard|shield|rerank|whisper|tts|diffusion|flux|dall-e|imagen/.test(id)) {
+        return false;
+      }
+      const mod = m.architecture?.modality;
+      if (mod && typeof mod === 'string' && !mod.includes('->text')) return false;
+      return true;
+    };
+
+    const scoreFreeModel = (id) => {
+      const lower = id.toLowerCase();
+      let score = 0;
+      if (/flash|mini|lite|nano|fast|3b|4b|7b|8b|9b|12b|14b|24b|27b|small/.test(lower)) {
+        score += 50;
+      }
+      if (lower.includes('gemma')) score += 30;
+      else if (lower.includes('llama')) score += 28;
+      else if (lower.includes('mistral')) score += 25;
+      else if (lower.includes('qwen')) score += 22;
+      if (lower.includes('instruct') || lower.includes('-it')) score += 10;
+      if (/r1|thinking|reasoner|405b|235b|120b|70b|72b/.test(lower)) {
+        score -= 35;
+      }
+      return score;
+    };
+
+    const models = list
+      .filter((m) => {
+        if (!isTextChatModel(m)) return false;
+        const isFreeSuffix = m.id.endsWith(':free');
+        const isZeroPrice =
+          String(m.pricing?.prompt) === '0' && String(m.pricing?.completion) === '0';
+        return isFreeSuffix || isZeroPrice;
+      })
+      .sort((a, b) => scoreFreeModel(b.id) - scoreFreeModel(a.id))
+      .slice(0, 8)
+      .map((m) => m.id);
+
+    if (models.length > 0) {
+      const cachePayload = { models, fetchedAt: now };
+      if (env && env.VAULT_KV) {
+        await env.VAULT_KV.put(OPENROUTER_AUTO_FREE_CACHE_KEY, JSON.stringify(cachePayload), {
+          expirationTtl: 900,
+        }).catch(() => {});
+      } else {
+        memoryStore.set(OPENROUTER_AUTO_FREE_CACHE_KEY, cachePayload);
+      }
+    }
+
+    return models;
+  } catch (err) {
+    console.warn(`[AI Proxy] Failed to auto-discover free models: ${err.message}`);
+    return [];
+  }
+}
+
+// =========================================================================
+// 4C. UNIVERSAL FEEDBACK SYSTEM (KV Config + Telegram Photo/Album Dispatch)
+// =========================================================================
+
+const FEEDBACK_CONFIG_KEY = 'feedback_telegram_config';
+
+async function getFeedbackConfig(env) {
+  const cfg = await getKV(env, FEEDBACK_CONFIG_KEY, {
+    botToken: '',
+    chatId: '',
+    enabled: false,
+  });
+  return {
+    botToken: typeof cfg?.botToken === 'string' ? cfg.botToken.trim() : '',
+    chatId: cfg?.chatId ? String(cfg.chatId).trim() : '',
+    enabled: Boolean(cfg?.enabled),
+  };
+}
+
+function base64ToImageBlob(input) {
+  if (!input || typeof input !== 'string') return null;
+  let mime = 'image/png';
+  let b64 = input.trim();
+  const match = b64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
+  if (match) {
+    mime = match[1].toLowerCase();
+    b64 = match[2].trim();
+  }
+  if (!b64) return null;
+  try {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    const ext = mime.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'png';
+    return {
+      blob: new Blob([bytes], { type: mime }),
+      ext,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function formatFeedbackText(record, maxLen = 4000) {
+  const icon = record.type === 'bug' ? '🐛' : record.type === 'feature' ? '💡' : '💬';
+  const lines = [
+    `${icon} [${record.app} · ${record.type.toUpperCase()}]`,
+    ``,
+    record.message,
+  ];
+  const details = [];
+  if (record.contactEmail) details.push(`Email: ${record.contactEmail}`);
+  if (record.version) details.push(`Version: ${record.version}`);
+  if (record.platform) details.push(`Platform: ${record.platform}`);
+  if (record.pageUrl) details.push(`Page: ${record.pageUrl}`);
+  if (record.meta && typeof record.meta === 'object' && Object.keys(record.meta).length > 0) {
+    details.push(`Meta: ${JSON.stringify(record.meta).slice(0, 250)}`);
+  }
+  details.push(`ID: ${record.id}`);
+
+  const footer = `\n\n${details.join('\n')}`;
+  const full = lines.join('\n') + footer;
+  if (full.length <= maxLen) return full;
+  return `${full.slice(0, maxLen - 3)}...`;
+}
+
+async function sendFeedbackToTelegram(env, record, rawImages = []) {
+  try {
+    const cfg = await getFeedbackConfig(env);
+    if (!cfg.enabled || !cfg.botToken || !cfg.chatId) {
+      return;
+    }
+
+    const baseUrl = `https://api.telegram.org/bot${cfg.botToken}`;
+    const blobs = rawImages
+      .slice(0, 4)
+      .map(base64ToImageBlob)
+      .filter(Boolean);
+
+    if (blobs.length === 0) {
+      await fetch(`${baseUrl}/sendMessage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: cfg.chatId,
+          text: formatFeedbackText(record, 4000),
+          disable_web_page_preview: true,
+        }),
+      });
+      return;
+    }
+
+    if (blobs.length === 1) {
+      const form = new FormData();
+      form.append('chat_id', cfg.chatId);
+      form.append('photo', blobs[0].blob, `feedback_1.${blobs[0].ext}`);
+      form.append('caption', formatFeedbackText(record, 1024));
+      await fetch(`${baseUrl}/sendPhoto`, {
+        method: 'POST',
+        body: form,
+      });
+      return;
+    }
+
+    // 2–4 images -> sendMediaGroup
+    const form = new FormData();
+    form.append('chat_id', cfg.chatId);
+    const media = blobs.map((item, idx) => {
+      const fieldName = `photo_${idx}`;
+      form.append(fieldName, item.blob, `feedback_${idx + 1}.${item.ext}`);
+      return idx === 0
+        ? { type: 'photo', media: `attach://${fieldName}`, caption: formatFeedbackText(record, 1024) }
+        : { type: 'photo', media: `attach://${fieldName}` };
+    });
+    form.append('media', JSON.stringify(media));
+    await fetch(`${baseUrl}/sendMediaGroup`, {
+      method: 'POST',
+      body: form,
+    });
+  } catch (err) {
+    console.error('[Feedback Telegram Dispatch Error]', err.message);
+  }
+}
+
+// =========================================================================
 // 5. KEY POOL ORCHESTRATION & AUTO-FAILOVER
 // =========================================================================
 
@@ -711,6 +960,108 @@ export default {
     // Passkeys config
     const ADMIN_API_KEY = env.ADMIN_API_KEY || env.API_KEY || '007_haiSecret';
     const CLIENT_API_KEY = env.CLIENT_API_KEY || env.API_KEY || '007_haiSecret';
+
+    // =====================================================================
+    // 2B. UNIVERSAL PUBLIC FEEDBACK ENDPOINT (Extensions + Websites)
+    // =====================================================================
+    if (pathname === '/api/feedback' && method === 'POST') {
+      try {
+        const payload = await parseJsonBody(request);
+        const app = typeof payload.app === 'string' ? payload.app.trim().slice(0, 80) : '';
+        const message = typeof payload.message === 'string' ? payload.message.trim().slice(0, 4000) : '';
+
+        if (!app || !message) {
+          return jsonResponse(
+            { ok: false, error: 'Invalid feedback: app and message are required.' },
+            400
+          );
+        }
+
+        const rawType = typeof payload.type === 'string' ? payload.type.trim().toLowerCase() : 'feedback';
+        const type = ['bug', 'feature', 'feedback'].includes(rawType) ? rawType : 'feedback';
+
+        // Per-client 24h rate limit (max 10 submissions per 24h)
+        const rawClientId = (request.headers.get('x-client-id') || '').trim();
+        const clientIp = (
+          request.headers.get('cf-connecting-ip') ||
+          request.headers.get('x-forwarded-for')?.split(',')[0] ||
+          'unknown'
+        ).trim();
+        const userIdentifier = (rawClientId || clientIp).replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 64);
+        const rlKey = `fb_rl:${userIdentifier}`;
+        const WINDOW_MS = 24 * 60 * 60 * 1000;
+        const MAX_FEEDBACK_PER_DAY = 10;
+        const now = Date.now();
+
+        let rlRecord = null;
+        if (env && env.VAULT_KV) {
+          rlRecord = await env.VAULT_KV.get(rlKey, 'json').catch(() => null);
+        } else {
+          rlRecord = memoryStore.get(rlKey) || null;
+        }
+
+        if (!rlRecord || now - (rlRecord.windowStart || 0) >= WINDOW_MS) {
+          rlRecord = { count: 0, windowStart: now };
+        }
+
+        if (rlRecord.count >= MAX_FEEDBACK_PER_DAY) {
+          const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil((rlRecord.windowStart + WINDOW_MS - now) / 1000)
+          );
+          return jsonResponse(
+            {
+              ok: false,
+              error: 'Feedback rate limit reached (10 submissions per 24h). Please try again later.',
+              retryAfterSeconds,
+            },
+            429
+          );
+        }
+
+        rlRecord.count += 1;
+        if (env && env.VAULT_KV) {
+          await env.VAULT_KV.put(rlKey, JSON.stringify(rlRecord), { expirationTtl: 86400 }).catch(
+            () => {}
+          );
+        } else {
+          memoryStore.set(rlKey, rlRecord);
+        }
+
+        const images = Array.isArray(payload.images)
+          ? payload.images.filter((img) => typeof img === 'string' && img.trim()).slice(0, 4)
+          : [];
+
+        const id = `fb_${now}_${Math.random().toString(36).slice(2, 8)}`;
+        const feedbackRecord = {
+          id,
+          timestamp: now,
+          app,
+          type,
+          message,
+          contactEmail:
+            typeof payload.contactEmail === 'string' ? payload.contactEmail.trim().slice(0, 160) : null,
+          version: typeof payload.version === 'string' ? payload.version.trim().slice(0, 40) : null,
+          pageUrl: typeof payload.pageUrl === 'string' ? payload.pageUrl.trim().slice(0, 500) : null,
+          platform: typeof payload.platform === 'string' ? payload.platform.trim().slice(0, 80) : null,
+          meta: payload.meta && typeof payload.meta === 'object' ? payload.meta : null,
+          imageCount: images.length,
+          clientId: userIdentifier,
+        };
+
+        await putKV(env, `feedback:${now}:${id}`, feedbackRecord);
+
+        if (ctx && typeof ctx.waitUntil === 'function') {
+          ctx.waitUntil(sendFeedbackToTelegram(env, feedbackRecord, images));
+        } else {
+          sendFeedbackToTelegram(env, feedbackRecord, images).catch(() => {});
+        }
+
+        return jsonResponse({ ok: true, id });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
 
     // =====================================================================
     // 3. API ENDPOINTS (Protected by x-api-key: 007_haiSecret)
@@ -1141,6 +1492,292 @@ export default {
             });
           });
           return jsonResponse({ ok: true, data: result });
+        } catch (err) {
+          return jsonResponse({ ok: false, error: err.message }, 500);
+        }
+      }
+
+      // --- E. Dynamic KV-Driven OpenRouter AI Chat Proxy (/api/ai/chat) ---
+      if (pathname === '/api/ai/chat' && method === 'POST') {
+        try {
+          const providedKey = (
+            request.headers.get('x-api-key') ||
+            request.headers.get('x-admin-key') ||
+            (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+          ).trim();
+          const validKeys = new Set(
+            [CLIENT_API_KEY, ADMIN_API_KEY, env.API_KEY, '007_haiSecret'].filter(Boolean)
+          );
+          if (!providedKey || !validKeys.has(providedKey)) {
+            return jsonResponse(
+              { ok: false, error: 'Unauthorized: Valid x-api-key header required' },
+              401
+            );
+          }
+
+          const openRouterConfig = await getOpenRouterConfig(env);
+          if (!openRouterConfig || openRouterConfig.keys.length === 0) {
+            return jsonResponse(
+              {
+                ok: false,
+                error:
+                  'AI service not configured: missing "openrouter_config" or empty "keys" array in Vault KV.',
+              },
+              503
+            );
+          }
+
+          const payload = await parseJsonBody(request);
+          if (!Array.isArray(payload.messages) || payload.messages.length === 0) {
+            return jsonResponse(
+              { ok: false, error: 'Invalid request: messages must be a non-empty array.' },
+              400
+            );
+          }
+
+          const sanitizedMessages = payload.messages
+            .slice(-30)
+            .filter(
+              (m) =>
+                m &&
+                typeof m === 'object' &&
+                ['system', 'user', 'assistant'].includes(m.role) &&
+                typeof m.content === 'string' &&
+                m.content.trim().length > 0
+            )
+            .map((m) => ({ role: m.role, content: m.content.slice(0, 12000) }));
+
+          if (sanitizedMessages.length === 0) {
+            return jsonResponse(
+              { ok: false, error: 'Invalid request: no valid messages provided.' },
+              400
+            );
+          }
+
+          // Per-user 24h rate limit (max 50 requests per user per 24h)
+          const rawClientId = (request.headers.get('x-client-id') || '').trim();
+          const clientIp = (
+            request.headers.get('cf-connecting-ip') ||
+            request.headers.get('x-forwarded-for')?.split(',')[0] ||
+            'unknown'
+          ).trim();
+          const userIdentifier = (rawClientId || clientIp).replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 64);
+          const rlKey = `ai_rl:${userIdentifier}`;
+          const WINDOW_MS = 24 * 60 * 60 * 1000;
+          const MAX_AI_REQUESTS = 50;
+          const now = Date.now();
+
+          let rlRecord = null;
+          if (env && env.VAULT_KV) {
+            rlRecord = await env.VAULT_KV.get(rlKey, 'json').catch(() => null);
+          } else {
+            rlRecord = memoryStore.get(rlKey) || null;
+          }
+
+          if (!rlRecord || now - (rlRecord.windowStart || 0) >= WINDOW_MS) {
+            rlRecord = { count: 0, windowStart: now };
+          }
+
+          if (rlRecord.count >= MAX_AI_REQUESTS) {
+            const retryAfterSeconds = Math.max(
+              1,
+              Math.ceil((rlRecord.windowStart + WINDOW_MS - now) / 1000)
+            );
+            return jsonResponse(
+              {
+                ok: false,
+                error: 'Daily AI rate limit reached (50 requests per 24h). Please try again later.',
+                retryAfterSeconds,
+              },
+              429
+            );
+          }
+
+          rlRecord.count += 1;
+          if (env && env.VAULT_KV) {
+            await env.VAULT_KV.put(rlKey, JSON.stringify(rlRecord), { expirationTtl: 86400 }).catch(
+              () => {}
+            );
+          } else {
+            memoryStore.set(rlKey, rlRecord);
+          }
+
+          // Ignore any client-sent model or apiKey fields
+          const rawTemp = Number(payload.temperature);
+          const temperature = Number.isFinite(rawTemp)
+            ? Math.min(2, Math.max(0, rawTemp))
+            : 0.7;
+          const rawMaxTokens = Number(payload.max_tokens);
+          const maxTokens =
+            Number.isFinite(rawMaxTokens) && rawMaxTokens > 0
+              ? Math.min(2048, Math.floor(rawMaxTokens))
+              : 500;
+          const responseFormat =
+            payload.response_format && typeof payload.response_format === 'object'
+              ? payload.response_format
+              : undefined;
+
+          let lastError = 'All OpenRouter models and keys failed.';
+
+          const tryModelAcrossKeys = async (modelId) => {
+            for (let keyIdx = 0; keyIdx < openRouterConfig.keys.length; keyIdx++) {
+              const apiKey = openRouterConfig.keys[keyIdx];
+              const controller = new AbortController();
+              const timer = setTimeout(
+                () => controller.abort(new Error('Upstream timeout after 12000ms')),
+                12000
+              );
+
+              try {
+                const body = {
+                  model: modelId,
+                  messages: sanitizedMessages,
+                  temperature,
+                  max_tokens: maxTokens,
+                };
+                if (responseFormat) body.response_format = responseFormat;
+
+                const aiRes = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    'Content-Type': 'application/json',
+                    'HTTP-Referer': 'https://network.crafture.space',
+                    'X-Title': 'Crafture Network',
+                  },
+                  body: JSON.stringify(body),
+                  signal: controller.signal,
+                });
+
+                const aiJson = await aiRes.json().catch(() => ({}));
+                if (aiRes.ok) {
+                  const content = aiJson?.choices?.[0]?.message?.content;
+                  if (typeof content === 'string' && content.trim()) {
+                    return {
+                      ok: true,
+                      content: content.trim(),
+                      model_used: aiJson.model || modelId,
+                      key_index_used: keyIdx,
+                    };
+                  }
+                }
+
+                lastError = aiJson?.error?.message || `OpenRouter HTTP ${aiRes.status}`;
+
+                // On 429, 401, or 402 from a key, immediately try the next key
+                if (aiRes.status === 429 || aiRes.status === 401 || aiRes.status === 402) {
+                  console.warn(
+                    `[AI Proxy] Key index ${keyIdx} returned ${aiRes.status} on ${modelId}: ${lastError}`
+                  );
+                  continue;
+                }
+
+                // On 404, 400 (model unavailable), or 5xx, move to the next model
+                console.warn(
+                  `[AI Proxy] Model ${modelId} failed (${aiRes.status}): ${lastError}. Moving to next model.`
+                );
+                return null;
+              } catch (fetchErr) {
+                lastError =
+                  fetchErr.name === 'AbortError'
+                    ? `Upstream timeout after 12s on ${modelId}`
+                    : fetchErr.message;
+                console.warn(`[AI Proxy] Model ${modelId} error: ${lastError}. Moving to next model.`);
+                return null;
+              } finally {
+                clearTimeout(timer);
+              }
+            }
+            return null;
+          };
+
+          // 1. Try configured config.models first
+          const triedModels = new Set();
+          for (const modelId of openRouterConfig.models) {
+            if (triedModels.has(modelId)) continue;
+            triedModels.add(modelId);
+            const result = await tryModelAcrossKeys(modelId);
+            if (result) return jsonResponse(result);
+          }
+
+          // 2. If auto_discover_free is enabled and configured models failed or were empty
+          if (openRouterConfig.auto_discover_free) {
+            const autoFreeModels = await getAutoDiscoveredFreeModels(env);
+            for (const modelId of autoFreeModels) {
+              if (triedModels.has(modelId)) continue;
+              triedModels.add(modelId);
+              const result = await tryModelAcrossKeys(modelId);
+              if (result) return jsonResponse(result);
+            }
+          }
+
+          // 3. Final paid_fallback_model attempt across available keys
+          if (openRouterConfig.paid_fallback_model && !triedModels.has(openRouterConfig.paid_fallback_model)) {
+            const result = await tryModelAcrossKeys(openRouterConfig.paid_fallback_model);
+            if (result) return jsonResponse(result);
+          }
+
+          return jsonResponse({ ok: false, error: lastError }, 502);
+        } catch (err) {
+          return jsonResponse({ ok: false, error: err.message }, 500);
+        }
+      }
+      // --- F. Dynamic Dedicated Feedback Telegram Bot Config (/api/feedback/config) ---
+      if (pathname === '/api/feedback/config' && (method === 'GET' || method === 'POST')) {
+        const providedKey = (
+          request.headers.get('x-api-key') ||
+          request.headers.get('x-admin-key') ||
+          (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '')
+        ).trim();
+        const validKeys = new Set(
+          [CLIENT_API_KEY, ADMIN_API_KEY, env.API_KEY, '007_haiSecret'].filter(Boolean)
+        );
+        if (!providedKey || !validKeys.has(providedKey)) {
+          return jsonResponse(
+            { ok: false, error: 'Unauthorized: Valid x-api-key header required' },
+            401
+          );
+        }
+
+        if (method === 'GET') {
+          const cfg = await getFeedbackConfig(env);
+          return jsonResponse({
+            ok: true,
+            config: {
+              botToken: maskToken(cfg.botToken),
+              chatId: cfg.chatId,
+              enabled: cfg.enabled,
+              configured: Boolean(cfg.botToken && cfg.chatId),
+            },
+          });
+        }
+
+        try {
+          const payload = await parseJsonBody(request);
+          const existing = await getFeedbackConfig(env);
+          const rawToken = typeof payload.botToken === 'string' ? payload.botToken.trim() : '';
+          const nextToken = rawToken && !rawToken.includes('••••') ? rawToken : existing.botToken;
+          const nextChatId =
+            payload.chatId !== undefined ? String(payload.chatId).trim() : existing.chatId;
+          const nextEnabled =
+            payload.enabled !== undefined ? Boolean(payload.enabled) : existing.enabled;
+
+          const nextConfig = {
+            botToken: nextToken,
+            chatId: nextChatId,
+            enabled: nextEnabled,
+          };
+          await putKV(env, FEEDBACK_CONFIG_KEY, nextConfig);
+
+          return jsonResponse({
+            ok: true,
+            config: {
+              botToken: maskToken(nextConfig.botToken),
+              chatId: nextConfig.chatId,
+              enabled: nextConfig.enabled,
+              configured: Boolean(nextConfig.botToken && nextConfig.chatId),
+            },
+          });
         } catch (err) {
           return jsonResponse({ ok: false, error: err.message }, 500);
         }
