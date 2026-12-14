@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Vault — Multi-Account API Key Vault & Load Balancer</title>
+    <title>Vault — Multi-Account API Key Vault & Admin Panel</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
@@ -48,62 +48,62 @@
             <div class="modal-badge-icon">✏️</div>
             <div>
               <h3 class="modal-title">Hot-Update LinkedIn Endpoint</h3>
-              <p class="modal-subtitle">Instant remote propagation to connected OutFox extensions</p>
+              <p class="modal-subtitle">Instant remote propagation to connected Crafture Network extensions</p>
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <button type="button" class="btn-orange" id="btn-save-endpoint-header" style="font-weight: 700; padding: 7px 16px; font-size: 12.5px; box-shadow: 0 2px 6px rgba(255,107,0,0.25);">💾 Save</button>
+          <div class="modal-header-actions">
+            <button type="button" class="btn-orange" id="btn-save-endpoint-header">💾 Save</button>
             <button type="button" class="modal-close-btn" id="btn-close-edit" aria-label="Close">✕</button>
           </div>
         </div>
         <form id="form-edit-endpoint" class="edit-endpoint-form">
-          <div class="modal-docs-body" style="gap: 14px;">
+          <div class="modal-docs-body">
             <div class="form-group">
-              <label class="form-label">Endpoint Identifier</label>
-              <input type="text" id="edit-endpoint-key" class="auth-input" readonly style="background: var(--surface-subtle); font-family: var(--font-mono); font-weight: 700;" />
+              <label class="form-label" for="edit-endpoint-key">Endpoint Identifier</label>
+              <input type="text" id="edit-endpoint-key" class="auth-input input-mono-readonly" readonly />
             </div>
             <div class="form-group">
-              <label class="form-label">Display Name</label>
+              <label class="form-label" for="edit-endpoint-name">Display Name</label>
               <input type="text" id="edit-endpoint-name" class="auth-input" required />
             </div>
-            <div class="form-row" style="display: grid; grid-template-columns: 140px 1fr; gap: 12px;">
+            <div class="form-row form-row-method-url">
               <div class="form-group">
-                <label class="form-label">HTTP Method</label>
+                <label class="form-label" for="edit-endpoint-method">HTTP Method</label>
                 <select id="edit-endpoint-method" class="auth-input" style="cursor: pointer;">
                   <option value="POST">POST</option>
                   <option value="GET">GET</option>
                 </select>
               </div>
               <div class="form-group">
-                <label class="form-label">URL Path & Query</label>
-                <textarea id="edit-endpoint-url" class="key-textarea" rows="3" style="min-height: 70px; margin-bottom: 0;" required></textarea>
+                <label class="form-label" for="edit-endpoint-url">URL Path & Query</label>
+                <textarea id="edit-endpoint-url" class="key-textarea modal-textarea" rows="3" required></textarea>
               </div>
             </div>
-            <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+            <div class="form-row form-row-2col">
               <div class="form-group">
-                <label class="form-label">SDUI ID (Optional)</label>
+                <label class="form-label" for="edit-endpoint-sduiid">SDUI ID (Optional)</label>
                 <input type="text" id="edit-endpoint-sduiid" class="auth-input" placeholder="e.g. com.linkedin.sdui..." />
               </div>
               <div class="form-group">
-                <label class="form-label">GraphQL queryId (Optional)</label>
+                <label class="form-label" for="edit-endpoint-queryid">GraphQL queryId (Optional)</label>
                 <input type="text" id="edit-endpoint-queryid" class="auth-input" placeholder="e.g. messengerConversations..." />
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label">Strategy (mode)</label>
+              <label class="form-label" for="edit-endpoint-mode">Strategy (mode)</label>
               <select id="edit-endpoint-mode" class="auth-input" style="cursor: pointer;">
                 <option value="sdui_first">SDUI First (Default)</option>
                 <option value="dom_first">DOM First (Emergency Fallback)</option>
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">Payload Meta (JSON)</label>
-              <textarea id="edit-endpoint-meta" class="key-textarea" rows="4" style="min-height: 80px; font-family: var(--font-mono); font-size: 11.5px; margin-bottom: 0;" placeholder='{\n  "screenId": "com.linkedin...",\n  "queryName": "...",\n  "requestedStateKeys": [],\n  "extraPayload": {}\n}'></textarea>
-              <div id="edit-meta-error" style="display: none; margin-top: 5px; font-size: 11.5px; color: #e53935; font-weight: 500;"></div>
-              <div class="form-hint" style="margin-top: 5px; font-size: 11px; color: var(--text-secondary); line-height: 1.4;">Supported keys: <code>screenId</code>, <code>queryName</code>, <code>requestedStateKeys</code>, <code>extraPayload</code>, <code>headers</code>, <code>sduiid</code>, <code>inviterActionType</code>, <code>reactionSource</code></div>
+              <label class="form-label" for="edit-endpoint-meta">Payload Meta (JSON)</label>
+              <textarea id="edit-endpoint-meta" class="key-textarea modal-textarea mono-sm" rows="4" placeholder='{\n  "screenId": "com.linkedin...",\n  "queryName": "...",\n  "requestedStateKeys": [],\n  "extraPayload": {}\n}'></textarea>
+              <div id="edit-meta-error" class="inline-error-msg" style="display: none;"></div>
+              <div class="form-hint">Supported keys: <code>screenId</code>, <code>queryName</code>, <code>requestedStateKeys</code>, <code>extraPayload</code>, <code>headers</code>, <code>sduiid</code>, <code>inviterActionType</code>, <code>reactionSource</code></div>
             </div>
             <div class="form-group">
-              <label style="display: flex; align-items: center; gap: 8px; font-size: 12.5px; cursor: pointer;">
+              <label class="checkbox-label">
                 <input type="checkbox" id="edit-reset-healthy" checked />
                 <span>Reset status to <b>🟢 Healthy</b> upon saving</span>
               </label>
@@ -111,7 +111,7 @@
           </div>
           <div class="modal-docs-footer">
             <button type="button" class="btn-secondary" id="btn-cancel-edit">Cancel</button>
-            <button type="submit" class="btn-orange" id="btn-save-endpoint" style="font-weight: 700; padding: 11px 22px; font-size: 13.5px; box-shadow: 0 2px 8px rgba(255,107,0,0.25);">💾 Save & Hot-Update</button>
+            <button type="submit" class="btn-orange btn-save-lg" id="btn-save-endpoint">💾 Save & Hot-Update</button>
           </div>
         </form>
       </div>
@@ -129,346 +129,319 @@
               <p class="modal-subtitle">Broadcasts instant degradation alerts & F12 capture guides</p>
             </div>
           </div>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <button type="button" class="btn-orange" id="btn-save-bot-header" style="font-weight: 700; padding: 7px 16px; font-size: 12.5px; box-shadow: 0 2px 6px rgba(255,107,0,0.25);">➕ Add</button>
+          <div class="modal-header-actions">
+            <button type="button" class="btn-orange" id="btn-save-bot-header">➕ Add</button>
             <button type="button" class="modal-close-btn" id="btn-close-add-bot" aria-label="Close">✕</button>
           </div>
         </div>
         <form id="form-add-bot">
-          <div class="modal-docs-body" style="gap: 14px;">
+          <div class="modal-docs-body">
             <div class="form-group">
-              <label class="form-label">Bot Label / Friendly Name</label>
+              <label class="form-label" for="add-bot-label">Bot Label / Friendly Name</label>
               <input type="text" id="add-bot-label" class="auth-input" placeholder="e.g. Aditya Personal Alerts or Dev Channel" required />
             </div>
             <div class="form-group">
-              <label class="form-label">Telegram Bot Token (from @BotFather)</label>
+              <label class="form-label" for="add-bot-token">Telegram Bot Token (from @BotFather)</label>
               <input type="password" id="add-bot-token" class="auth-input" placeholder="e.g. 7123456789:AAHfkj..." required />
             </div>
             <div class="form-group">
-              <label class="form-label">Chat ID or Group ID</label>
+              <label class="form-label" for="add-bot-chatid">Chat ID or Group ID</label>
               <input type="text" id="add-bot-chatid" class="auth-input" placeholder="e.g. 987654321 or -100123456789" required />
-              <span style="font-size: 11px; color: var(--text-muted); display: block; margin-top: 4px;">Get your personal ID by messaging <code>@userinfobot</code> in Telegram.</span>
+              <span class="form-hint">Get your personal ID by messaging <code>@userinfobot</code> in Telegram.</span>
             </div>
             <div id="add-bot-error" class="auth-error-box" style="display: none;"></div>
           </div>
           <div class="modal-docs-footer">
             <button type="button" class="btn-secondary" id="btn-cancel-add-bot">Cancel</button>
-            <button type="submit" class="btn-orange" id="btn-save-bot" style="font-weight: 700; padding: 11px 22px; font-size: 13.5px; box-shadow: 0 2px 8px rgba(255,107,0,0.25);">➕ Add Alert Bot</button>
+            <button type="submit" class="btn-orange btn-save-lg" id="btn-save-bot">➕ Add Alert Bot</button>
           </div>
         </form>
       </div>
     </div>
 
-    <!-- In-App Interactive Documentation Modal -->
-    <div id="modal-docs-overlay" class="modal-docs-overlay" style="display: none;">
-      <div class="modal-docs-backdrop" id="modal-docs-backdrop"></div>
-      <div class="modal-docs-dialog">
-        <div class="modal-docs-header">
-          <div class="modal-header-info">
-            <div class="modal-badge-icon">📖</div>
-            <div>
-              <h2 class="modal-title">Interactive API Documentation</h2>
-              <p class="modal-subtitle">Direct integration reference for <code>https://vault.api.crafture.space/</code></p>
-            </div>
-          </div>
-          <button type="button" class="modal-close-btn" id="btn-close-docs" aria-label="Close API Docs">✕</button>
-        </div>
+    <!-- Admin Panel Shell -->
+    <div class="admin-shell">
+      <div id="sidebar-backdrop" class="sidebar-backdrop"></div>
 
-        <div class="modal-docs-body">
-          <!-- Auth & Base URL Specs Banner -->
-          <div class="docs-spec-banner">
-            <div class="spec-item">
-              <span class="spec-label">Target Endpoint</span>
-              <span class="spec-value code-pill">POST /api/enrich/waterfall</span>
-            </div>
-            <div class="spec-item">
-              <span class="spec-label">Required Header</span>
-              <span class="spec-value code-pill">x-api-key: 007_haiSecret</span>
-            </div>
-            <div class="spec-item">
-              <span class="spec-label">Public Domain</span>
-              <span class="spec-value code-pill">https://vault.api.crafture.space</span>
-            </div>
-          </div>
-
-          <!-- Language Tabs -->
-          <div class="docs-tabs-nav">
-            <button type="button" class="docs-tab-btn active" data-lang="curl">cURL</button>
-            <button type="button" class="docs-tab-btn" data-lang="js">JavaScript (Fetch)</button>
-            <button type="button" class="docs-tab-btn" data-lang="python">Python (Requests)</button>
-            <button type="button" class="docs-tab-btn" data-lang="extension">OutFox Extension</button>
-          </div>
-
-          <!-- Code Box Container -->
-          <div class="docs-code-container">
-            <div class="docs-code-bar">
-              <span class="docs-code-title" id="docs-code-lang-label">cURL — Master Waterfall</span>
-              <button type="button" class="btn-copy-code" id="btn-copy-code">
-                <span id="copy-btn-icon">📋</span>
-                <span id="copy-btn-text">Copy Code</span>
-              </button>
-            </div>
-            <pre class="docs-code-block"><code id="docs-code-content"></code></pre>
-          </div>
-
-          <!-- Endpoint Reference Table -->
-          <div class="docs-endpoints-summary">
-            <h4 class="docs-section-heading">Available Vault Proxy & Control Plane Endpoints</h4>
-            <div class="docs-table-wrap">
-              <table class="docs-table">
-                <thead>
-                  <tr>
-                    <th>Method & Endpoint</th>
-                    <th>Routing / Strategy / Function</th>
-                    <th>Auth Header</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/enrich/waterfall</code></td>
-                    <td>Hunter.io ➔ Apollo.io ➔ Corporate Pattern Waterfall (Auto-failover)</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/enrich/apollo</code></td>
-                    <td>Direct Apollo.io Pool (Round-robin with 429 auto-demotion)</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/enrich/hunter</code></td>
-                    <td>Direct Hunter.io Pool (Domain search with credit tracking)</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/scrape/apify</code></td>
-                    <td>Direct Apify Actor Trigger (Task rotation)</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge get">GET</span> <code>/api/endpoints</code></td>
-                    <td>Fetch full LinkedIn Voyager/SDUI endpoint registry</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge put">PUT</span> <code>/api/endpoints/:key</code></td>
-                    <td>Hot-update endpoint URL, sduiid, queryId and reset healthy</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/endpoints/audit-request</code></td>
-                    <td>Signal connected extensions to run read-only health audit</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/endpoints/health</code></td>
-                    <td>Accept extension health check scorecard probe results</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/endpoints/report</code></td>
-                    <td>Report broken endpoint + simultaneous Telegram multi-bot alert</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge get">GET</span> <code>/api/alert-bots</code></td>
-                    <td>List all registered Telegram alert bots (masked tokens)</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/alert-bots</code></td>
-                    <td>Register a new Telegram bot (token, chatId, label)</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge post">POST</span> <code>/api/alert-bots/test</code></td>
-                    <td>Send simultaneous test alert to all enabled bots</td>
-                    <td><code>x-api-key: 007_haiSecret</code></td>
-                  </tr>
-                  <tr>
-                    <td><span class="http-badge get">GET</span> <code>/health</code></td>
-                    <td>Uptime and health check probe</td>
-                    <td><em>None (Public)</em></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <!-- Main Dashboard Shell -->
-    <div class="vault-app">
-      <!-- Top Navbar -->
-      <header class="vault-navbar">
-        <div class="nav-brand">
+      <!-- Persistent Left Sidebar (Slide-over drawer on mobile) -->
+      <aside id="admin-sidebar" class="admin-sidebar" aria-label="Primary Navigation">
+        <div class="sidebar-brand">
           <div class="logo-circle">🦊</div>
           <div class="brand-text">
             <div class="brand-title-wrap">
               <h1 class="brand-name">Vault</h1>
               <span class="brand-version-pill">v1.0 Pro</span>
             </div>
-            <span class="brand-sub">Zero-Downtime Multi-Account Load Balancer & Proxy</span>
+            <span class="brand-sub">API Load Balancer</span>
           </div>
+          <button type="button" class="sidebar-close-btn" id="btn-sidebar-close" aria-label="Close menu">✕</button>
         </div>
-        <div class="nav-controls">
-          <button type="button" class="btn-nav-docs" id="btn-open-docs">
-            📖 API Docs
+
+        <nav class="sidebar-nav">
+          <button type="button" class="nav-item active" data-section="overview">
+            <span class="nav-icon">📊</span>
+            <span class="nav-label">Overview & KPIs</span>
           </button>
-          <div class="nav-status-pill">
-            <span class="live-dot"></span>
-            <span id="server-status-pill">vault.api.crafture.space</span>
-          </div>
-          <button type="button" class="btn-nav-passkey" id="btn-nav-passkey" title="Active Admin Passkey (Click to reset/change)">
-            🔑 <span id="nav-passkey-display">007_haiSecret</span>
+          <button type="button" class="nav-item" data-section="pools">
+            <span class="nav-icon">🔑</span>
+            <span class="nav-label">API Key Pools</span>
+            <span class="nav-badge" id="nav-badge-pools">0</span>
           </button>
-          <button type="button" class="btn-nav-lock" id="btn-lock-vault" title="Lock Admin Dashboard">
-            🔒 Lock
+          <button type="button" class="nav-item" data-section="linkedin">
+            <span class="nav-icon">💼</span>
+            <span class="nav-label">LinkedIn Endpoints</span>
+            <span class="nav-badge text-green" id="badge-linkedin">0 Healthy</span>
           </button>
+          <button type="button" class="nav-item" data-section="bots">
+            <span class="nav-icon">🤖</span>
+            <span class="nav-label">Telegram Alert Bots</span>
+            <span class="nav-badge" id="nav-badge-bots">0</span>
+          </button>
+          <button type="button" class="nav-item" data-section="docs">
+            <span class="nav-icon">📖</span>
+            <span class="nav-label">API Docs & Reference</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="sidebar-domain-label">Worker Endpoint</div>
+          <div class="sidebar-domain-val">vault.api.crafture.space</div>
         </div>
-      </header>
+      </aside>
 
-      <!-- Main Container -->
-      <main class="vault-main">
-        <!-- Live KPI Stats Grid -->
-        <section class="kpi-grid">
-          <div class="kpi-card">
-            <span class="kpi-lbl">Total Keys in Vault</span>
-            <span class="kpi-val" id="stat-total-keys">0</span>
-            <span class="kpi-sub">Across Apollo, Hunter, Apify</span>
+      <!-- Main Column -->
+      <div class="admin-main-wrap">
+        <!-- Top Bar -->
+        <header class="admin-topbar">
+          <div class="topbar-left">
+            <button type="button" class="btn-sidebar-toggle" id="btn-sidebar-toggle" aria-label="Open menu">
+              ☰
+            </button>
+            <div>
+              <h2 class="topbar-title" id="topbar-section-title">Overview & KPIs</h2>
+              <span class="topbar-subtitle" id="topbar-section-subtitle">Real-time multi-account pool metrics and integration endpoint</span>
+            </div>
           </div>
-          <div class="kpi-card">
-            <span class="kpi-lbl">Active & Ready</span>
-            <span class="kpi-val text-orange" id="stat-active-keys">0</span>
-            <span class="kpi-sub">Immediate round-robin rotation</span>
+          <div class="nav-controls">
+            <div class="nav-status-pill" title="Cloudflare Worker Status">
+              <span class="live-dot"></span>
+              <span id="server-status-pill">vault.api.crafture.space</span>
+            </div>
+            <button type="button" class="btn-nav-passkey" id="btn-nav-passkey" title="Active Admin Passkey (Click to reset/change)">
+              🔑 <span id="nav-passkey-display">007_haiSecret</span>
+            </button>
+            <button type="button" class="btn-nav-lock" id="btn-lock-vault" title="Lock Admin Dashboard">
+              🔒 <span class="hide-xs">Lock</span>
+            </button>
           </div>
-          <div class="kpi-card">
-            <span class="kpi-lbl">Enrichments Served</span>
-            <span class="kpi-val text-green" id="stat-total-requests">0</span>
-            <span class="kpi-sub">Processed by proxy engine</span>
-          </div>
-          <div class="kpi-card">
-            <span class="kpi-lbl">Failovers Handled</span>
-            <span class="kpi-val text-slate" id="stat-failovers">0</span>
-            <span class="kpi-sub">Demoted on 429/402 under 50ms</span>
-          </div>
-        </section>
+        </header>
 
-        <!-- Provider Pools Workspace -->
-        <section class="pool-section white-card">
-          <div class="tabs-bar">
-            <button class="tab-btn active" data-provider="apollo">
-              <span>🚀 Apollo.io Pool</span>
-              <span class="tab-badge" id="badge-apollo">0</span>
-            </button>
-            <button class="tab-btn" data-provider="hunter">
-              <span>🎯 Hunter.io Pool</span>
-              <span class="tab-badge" id="badge-hunter">0</span>
-            </button>
-            <button class="tab-btn" data-provider="apify">
-              <span>⚡ Apify Scraper Pool</span>
-              <span class="tab-badge" id="badge-apify">0</span>
-            </button>
-            <button class="tab-btn" data-provider="linkedin">
-              <span>💼 LinkedIn Endpoints</span>
-              <span class="tab-badge text-orange" id="badge-linkedin">6 Healthy</span>
-            </button>
-          </div>
-
-          <!-- Key Pool Workspace (Apollo, Hunter, Apify) -->
-          <div class="pool-body" id="key-pool-workspace">
-            <!-- Left: Bulk Key Ingestion -->
-            <div class="ingest-col">
-              <div class="col-head">
-                <h3 class="col-title" id="ingest-title">Add Apollo Keys</h3>
-                <span class="col-tag">Bulk Ingestion</span>
+        <!-- Section Content Area -->
+        <main class="admin-content">
+          <!-- 1. OVERVIEW & KPIs SECTION -->
+          <section id="section-overview" class="admin-section active">
+            <div class="kpi-grid">
+              <div class="kpi-card">
+                <span class="kpi-lbl">Total Keys in Vault</span>
+                <span class="kpi-val" id="stat-total-keys">0</span>
+                <span class="kpi-sub">Across Apollo, Hunter, Apify</span>
               </div>
-              <p class="col-desc">
-                Paste unlimited keys from your accounts. Requests are sequentially load-balanced across active keys, and accounts encountering 429 rate limits or 402 monthly exhaustion are auto-demoted in under 50ms.
+              <div class="kpi-card">
+                <span class="kpi-lbl">Active & Ready</span>
+                <span class="kpi-val text-orange" id="stat-active-keys">0</span>
+                <span class="kpi-sub">Immediate round-robin rotation</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-lbl">Enrichments Served</span>
+                <span class="kpi-val text-green" id="stat-total-requests">0</span>
+                <span class="kpi-sub">Processed by proxy engine</span>
+              </div>
+              <div class="kpi-card">
+                <span class="kpi-lbl">Failovers Handled</span>
+                <span class="kpi-val text-slate" id="stat-failovers">0</span>
+                <span class="kpi-sub">Demoted on 429/402 under 50ms</span>
+              </div>
+            </div>
+
+            <div class="endpoints-card white-card">
+              <div class="card-head">
+                <div class="card-head-title">
+                  <h3>🔗 Production Waterfall Integration Endpoint</h3>
+                  <span class="badge-tag">Plug & Play</span>
+                </div>
+                <span class="endpoint-auth-badge">Auth: <code>x-api-key: 007_haiSecret</code></span>
+              </div>
+              <p class="endpoint-desc">
+                Connect your extensions, web scrapers, and outreach tools directly to this centralized endpoint. Automatic multi-account rotation and failover happen completely behind the scenes in under 50ms.
               </p>
-
-              <textarea
-                id="input-bulk-keys"
-                class="key-textarea"
-                rows="7"
-                placeholder="Paste keys here (one per line or comma-separated):&#10;api_key_account_1&#10;api_key_account_2&#10;api_key_account_3"
-              ></textarea>
-
-              <button type="button" class="btn-orange" id="btn-add-keys">
-                ➕ Add Keys to Pool
-              </button>
-            </div>
-
-            <!-- Right: Health Table & Diagnostic Actions -->
-            <div class="table-col">
-              <div class="table-actions-head">
-                <div>
-                  <h3 class="col-title" id="pool-table-title">Apollo Keys Pool</h3>
-                  <span class="table-sub" id="pool-active-summary">0 Active · 0 Inactive</span>
+              <div class="endpoint-box">
+                <div class="endpoint-url-wrap">
+                  <span class="http-badge post">POST</span>
+                  <code>https://vault.api.crafture.space/api/enrich/waterfall</code>
                 </div>
-                <div class="btn-group">
-                  <button type="button" class="btn-secondary" id="btn-test-all">
-                    ⚡ Live Test All
-                  </button>
-                  <button type="button" class="btn-danger-light" id="btn-clean-pool">
-                    🧹 Clean Dead/Exhausted
-                  </button>
-                </div>
-              </div>
-
-              <!-- Keys Table -->
-              <div class="table-viewport">
-                <table class="keys-table">
-                  <thead>
-                    <tr>
-                      <th>Account / Key</th>
-                      <th>Status</th>
-                      <th>Diagnostics / Credits</th>
-                      <th>Usage</th>
-                      <th style="text-align: right;">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody id="keys-table-body">
-                    <tr>
-                      <td colspan="5" class="empty-row">No keys loaded in this pool yet.</td>
-                    </tr>
-                  </tbody>
-                </table>
+                <button type="button" class="btn-orange-copy" id="btn-copy-endpoint">Copy Endpoint</button>
               </div>
             </div>
-          </div>
 
-          <!-- LinkedIn Endpoints Registry Workspace -->
-          <div class="linkedin-workspace" id="linkedin-endpoints-workspace" style="display: none;">
-            <!-- LinkedIn Header Bar & Health Scorecard -->
-            <div class="linkedin-header-bar">
-              <div class="linkedin-header-info">
-                <div class="linkedin-badge-wrap">
-                  <span class="linkedin-icon-box">💼</span>
-                  <div>
-                    <h3 class="linkedin-title">LinkedIn Voyager & SDUI Endpoints</h3>
-                    <span class="linkedin-sub" id="linkedin-scorecard-summary">6 Endpoints · 6 Healthy · 0 Degraded</span>
+            <div class="overview-quick-grid">
+              <div class="white-card quick-card">
+                <div class="quick-card-head">
+                  <h4>🔑 Key Pool Health</h4>
+                  <button type="button" class="btn-secondary btn-sm btn-jump-section" data-target="pools">Manage Pools →</button>
+                </div>
+                <p class="quick-card-desc">Load-balance Apollo.io, Hunter.io, and Apify keys with live diagnostics and auto-demotion.</p>
+              </div>
+              <div class="white-card quick-card">
+                <div class="quick-card-head">
+                  <h4>💼 LinkedIn Registry</h4>
+                  <button type="button" class="btn-secondary btn-sm btn-jump-section" data-target="linkedin">Inspect Endpoints →</button>
+                </div>
+                <p class="quick-card-desc">Hot-swap Voyager & SDUI endpoints, payload metadata, and DOM-first emergency fallbacks.</p>
+              </div>
+              <div class="white-card quick-card">
+                <div class="quick-card-head">
+                  <h4>🤖 Alert Broadcasts</h4>
+                  <button type="button" class="btn-secondary btn-sm btn-jump-section" data-target="bots">Configure Bots →</button>
+                </div>
+                <p class="quick-card-desc">Receive instant Telegram alerts with F12 capture guides when LinkedIn rotates an endpoint.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. API KEY POOLS SECTION -->
+          <section id="section-pools" class="admin-section" style="display: none;">
+            <div class="pool-section white-card">
+              <div class="subtabs-bar" role="tablist" aria-label="Key Pool Providers">
+                <button type="button" class="tab-btn active" data-provider="apollo" role="tab">
+                  <span>🚀 Apollo.io Pool</span>
+                  <span class="tab-badge" id="badge-apollo">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-provider="hunter" role="tab">
+                  <span>🎯 Hunter.io Pool</span>
+                  <span class="tab-badge" id="badge-hunter">0</span>
+                </button>
+                <button type="button" class="tab-btn" data-provider="apify" role="tab">
+                  <span>⚡ Apify Scraper Pool</span>
+                  <span class="tab-badge" id="badge-apify">0</span>
+                </button>
+              </div>
+
+              <div class="pool-body" id="key-pool-workspace">
+                <!-- Left: Bulk Key Ingestion -->
+                <div class="ingest-col">
+                  <div class="col-head">
+                    <h3 class="col-title" id="ingest-title">Add Apollo.io Keys</h3>
+                    <span class="col-tag">Bulk Ingestion</span>
+                  </div>
+                  <p class="col-desc">
+                    Paste unlimited keys from your accounts. Requests are sequentially load-balanced across active keys, and accounts encountering 429 rate limits or 402 monthly exhaustion are auto-demoted in under 50ms.
+                  </p>
+
+                  <textarea
+                    id="input-bulk-keys"
+                    class="key-textarea"
+                    rows="7"
+                    placeholder="Paste keys here (one per line or comma-separated):&#10;api_key_account_1&#10;api_key_account_2&#10;api_key_account_3"
+                  ></textarea>
+
+                  <button type="button" class="btn-orange" id="btn-add-keys">
+                    ➕ Add Keys to Pool
+                  </button>
+                </div>
+
+                <!-- Right: Health Table & Diagnostic Actions -->
+                <div class="table-col">
+                  <div class="table-actions-head">
+                    <div>
+                      <h3 class="col-title" id="pool-table-title">Apollo.io Keys Pool</h3>
+                      <span class="table-sub" id="pool-active-summary">0 Active · 0 Inactive</span>
+                    </div>
+                    <div class="btn-group">
+                      <button type="button" class="btn-secondary" id="btn-test-all">
+                        ⚡ Live Test All
+                      </button>
+                      <button type="button" class="btn-danger-light" id="btn-clean-pool">
+                        🧹 Clean Dead/Exhausted
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="table-viewport">
+                    <table class="keys-table">
+                      <thead>
+                        <tr>
+                          <th>Account / Key</th>
+                          <th>Status</th>
+                          <th>Diagnostics / Credits</th>
+                          <th>Usage</th>
+                          <th style="text-align: right;">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody id="keys-table-body">
+                        <tr>
+                          <td colspan="5" class="empty-row">No keys loaded in this pool yet.</td>
+                        </tr>
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               </div>
-              <div class="linkedin-header-actions">
-                <span class="audit-status-tag" id="audit-status-indicator">Audit Idle</span>
-                <button type="button" class="btn-orange" id="btn-audit-request">
-                  🩺 Test All Endpoints
-                </button>
-                <button type="button" class="btn-secondary" id="btn-refresh-endpoints">
-                  🔄 Refresh
-                </button>
+            </div>
+          </section>
+
+          <!-- 3. LINKEDIN ENDPOINTS SECTION -->
+          <section id="section-linkedin" class="admin-section" style="display: none;">
+            <div class="linkedin-workspace white-card" id="linkedin-endpoints-workspace">
+              <div class="linkedin-header-bar">
+                <div class="linkedin-header-info">
+                  <div class="linkedin-badge-wrap">
+                    <span class="linkedin-icon-box">💼</span>
+                    <div>
+                      <h3 class="linkedin-title">LinkedIn Voyager & SDUI Endpoints</h3>
+                      <span class="linkedin-sub" id="linkedin-scorecard-summary">0 Endpoints · 0 Healthy · 0 Degraded</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="linkedin-header-actions">
+                  <span class="audit-status-tag" id="audit-status-indicator">Audit Idle</span>
+                  <button type="button" class="btn-orange" id="btn-audit-request">
+                    🩺 Test All Endpoints
+                  </button>
+                  <button type="button" class="btn-secondary" id="btn-refresh-endpoints">
+                    🔄 Refresh
+                  </button>
+                </div>
+              </div>
+
+              <!-- Search & Status Filter Bar -->
+              <div class="ep-filter-bar">
+                <input
+                  type="search"
+                  id="endpoint-search-input"
+                  class="auth-input ep-search-input"
+                  placeholder="Search endpoints by key, name, or URL..."
+                />
+                <div class="ep-filter-pills" role="group" aria-label="Filter by status">
+                  <button type="button" class="ep-filter-pill active" data-ep-filter="all">All</button>
+                  <button type="button" class="ep-filter-pill" data-ep-filter="healthy">🟢 Healthy</button>
+                  <button type="button" class="ep-filter-pill" data-ep-filter="degraded">🔴 Degraded</button>
+                </div>
+              </div>
+
+              <div class="endpoints-grid" id="endpoints-grid">
+                <!-- Dynamically populated by app.js -->
               </div>
             </div>
+          </section>
 
-            <!-- Developer Alert Telegram Bots Control Panel -->
-            <div class="alert-bots-panel">
+          <!-- 4. TELEGRAM ALERT BOTS SECTION -->
+          <section id="section-bots" class="admin-section" style="display: none;">
+            <div class="alert-bots-panel white-card">
               <div class="alert-bots-header">
                 <div class="bots-header-title">
                   <div class="bots-icon-box">🤖</div>
                   <div>
-                    <h4 class="bots-heading">Developer Alert Telegram Bots</h4>
+                    <h3 class="bots-heading">Developer Alert Telegram Bots</h3>
                     <span class="bots-sub" id="bots-count-summary">0 Active Bots · Broadcast simultaneously via Promise.allSettled</span>
                   </div>
                 </div>
@@ -482,40 +455,148 @@
                 </div>
               </div>
 
-              <!-- Bots Grid -->
               <div class="bots-grid" id="bots-grid">
                 <!-- Dynamically populated by app.js -->
               </div>
             </div>
+          </section>
 
-            <!-- Endpoints Cards Grid -->
-            <div class="endpoints-grid" id="endpoints-grid">
-              <!-- Dynamically populated by app.js -->
-            </div>
-          </div>
-        </section>
+          <!-- 5. API DOCS & REFERENCE SECTION -->
+          <section id="section-docs" class="admin-section" style="display: none;">
+            <div class="docs-inline-card white-card">
+              <div class="docs-spec-banner">
+                <div class="spec-item">
+                  <span class="spec-label">Target Endpoint</span>
+                  <span class="spec-value code-pill">POST /api/enrich/waterfall</span>
+                </div>
+                <div class="spec-item">
+                  <span class="spec-label">Required Header</span>
+                  <span class="spec-value code-pill">x-api-key: 007_haiSecret</span>
+                </div>
+                <div class="spec-item">
+                  <span class="spec-label">Public Domain</span>
+                  <span class="spec-value code-pill">https://vault.api.crafture.space</span>
+                </div>
+              </div>
 
-        <!-- API Endpoint Reference Card -->
-        <section class="endpoints-card white-card">
-          <div class="card-head">
-            <div class="card-head-title">
-              <h3>🔗 Production Waterfall Integration Endpoint</h3>
-              <span class="badge-tag">Plug & Play</span>
+              <div class="docs-tabs-nav">
+                <button type="button" class="docs-tab-btn active" data-lang="curl">cURL</button>
+                <button type="button" class="docs-tab-btn" data-lang="js">JavaScript (Fetch)</button>
+                <button type="button" class="docs-tab-btn" data-lang="python">Python (Requests)</button>
+                <button type="button" class="docs-tab-btn" data-lang="extension">Extension</button>
+              </div>
+
+              <div class="docs-code-container">
+                <div class="docs-code-bar">
+                  <span class="docs-code-title" id="docs-code-lang-label">cURL — Master Waterfall</span>
+                  <button type="button" class="btn-copy-code" id="btn-copy-code">
+                    <span id="copy-btn-icon">📋</span>
+                    <span id="copy-btn-text">Copy Code</span>
+                  </button>
+                </div>
+                <pre class="docs-code-block"><code id="docs-code-content"></code></pre>
+              </div>
+
+              <div class="docs-endpoints-summary">
+                <h4 class="docs-section-heading">Available Vault Proxy & Control Plane Endpoints</h4>
+                <div class="docs-table-wrap">
+                  <table class="docs-table">
+                    <thead>
+                      <tr>
+                        <th>Method & Endpoint</th>
+                        <th>Routing / Strategy / Function</th>
+                        <th>Auth Header</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/enrich/waterfall</code></td>
+                        <td>Hunter.io ➔ Apollo.io ➔ Corporate Pattern Waterfall (Auto-failover)</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/enrich/apollo</code></td>
+                        <td>Direct Apollo.io Pool (Round-robin with 429 auto-demotion)</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/enrich/hunter</code></td>
+                        <td>Direct Hunter.io Pool (Domain search with credit tracking)</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/scrape/apify</code></td>
+                        <td>Direct Apify Actor Trigger (Task rotation)</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/ai/chat</code></td>
+                        <td>KV-driven OpenRouter AI proxy with multi-key & auto-free fallback</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/feedback</code></td>
+                        <td>Universal multi-app feedback & screenshot intake (rate-limited)</td>
+                        <td><em>Public (CORS *)</em></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/feedback/config</code></td>
+                        <td>Read/update dedicated Feedback Telegram Bot config in KV</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge get">GET</span> <code>/api/endpoints</code></td>
+                        <td>Fetch full LinkedIn Voyager/SDUI endpoint registry</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge put">PUT</span> <code>/api/endpoints/:key</code></td>
+                        <td>Hot-update endpoint URL, mode, meta, sduiid, queryId and reset healthy</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/endpoints/audit-request</code></td>
+                        <td>Signal connected extensions to run read-only health audit</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/endpoints/health</code></td>
+                        <td>Accept extension health check scorecard probe results</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/endpoints/report</code></td>
+                        <td>Report broken endpoint + simultaneous Telegram multi-bot alert</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge get">GET</span> <code>/api/alert-bots</code></td>
+                        <td>List all registered Telegram alert bots (masked tokens)</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/alert-bots</code></td>
+                        <td>Register a new Telegram bot (token, chatId, label)</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge post">POST</span> <code>/api/alert-bots/test</code></td>
+                        <td>Send simultaneous test alert to all enabled bots</td>
+                        <td><code>x-api-key: 007_haiSecret</code></td>
+                      </tr>
+                      <tr>
+                        <td><span class="http-badge get">GET</span> <code>/health</code></td>
+                        <td>Uptime and health check probe</td>
+                        <td><em>None (Public)</em></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
-            <span class="endpoint-auth-badge">Auth: <code>x-api-key: 007_haiSecret</code></span>
-          </div>
-          <p class="endpoint-desc">
-            Connect your extensions, web scrapers, and outreach tools directly to this centralized endpoint. Automatic multi-account rotation and failover happen completely behind the scenes in under 50ms.
-          </p>
-          <div class="endpoint-box">
-            <div class="endpoint-url-wrap">
-              <span class="http-badge post">POST</span>
-              <code>https://vault.api.crafture.space/api/enrich/waterfall</code>
-            </div>
-            <button class="btn-orange-copy" id="btn-copy-endpoint">Copy Endpoint</button>
-          </div>
-        </section>
-      </main>
+          </section>
+        </main>
+      </div>
     </div>
 
     <script src="app.js"></script>

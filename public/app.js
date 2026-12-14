@@ -1,21 +1,47 @@
 /**
- * Vault — Modern Admin Dashboard Controller
- * Pure white theme, interactive docs modal, zero-downtime multi-account diagnostics,
- * remote control plane for LinkedIn Voyager & SDUI endpoints, and dynamic Multi-Bot Telegram alert manager.
+ * Vault — Admin Panel Controller
+ * Pure white & fox orange theme, sidebar navigation, responsive mobile drawer,
+ * multi-account key pools, LinkedIn Voyager/SDUI endpoint control plane,
+ * Telegram alert bot manager, and inline API docs.
  */
 
+let activeSection = 'overview';
 let activeProvider = 'apollo';
 let vaultState = null;
 let endpointsData = null;
 let alertBots = [];
 let activeDocsLang = 'curl';
 let isAuditing = false;
+let endpointSearchQuery = '';
+let endpointStatusFilter = 'all';
+
+const SECTION_META = {
+  overview: {
+    title: 'Overview & KPIs',
+    subtitle: 'Real-time multi-account pool metrics and integration endpoint',
+  },
+  pools: {
+    title: 'API Key Pools',
+    subtitle: 'Load-balanced Apollo.io, Hunter.io, and Apify account pools',
+  },
+  linkedin: {
+    title: 'LinkedIn Endpoints',
+    subtitle: 'Hot-swap Voyager & SDUI endpoints, strategy modes, and JSON metadata',
+  },
+  bots: {
+    title: 'Telegram Alert Bots',
+    subtitle: 'Broadcast degradation alerts & F12 capture guides simultaneously',
+  },
+  docs: {
+    title: 'API Docs & Reference',
+    subtitle: 'Integration snippets and control-plane endpoints for vault.api.crafture.space',
+  },
+};
 
 const PROVIDER_NAMES = {
   apollo: 'Apollo.io',
   hunter: 'Hunter.io',
   apify: 'Apify',
-  linkedin: 'LinkedIn Endpoints',
 };
 
 const CODE_TEMPLATES = {
@@ -68,7 +94,7 @@ response = requests.post(url, json=payload, headers=headers)
 data = response.json()
 print("Enrichment Result:", data.get("data"))`,
 
-  extension: `// OutFox Chrome Extension — Direct Vault Proxy Dispatcher
+  extension: `// Crafture Network Extension — Direct Vault Proxy Dispatcher
 async function enrichLeadViaVault(lead) {
   const VAULT_ENDPOINT = 'https://vault.api.crafture.space/api/enrich/waterfall';
   const VAULT_KEY = '007_haiSecret';
@@ -94,7 +120,7 @@ async function enrichLeadViaVault(lead) {
     if (!json.ok) throw new Error(json.error || 'Vault enrichment failed');
     return json.data; // { email, phone, provider, confidence }
   } catch (err) {
-    console.error('[OutFox Vault] Failover error:', err);
+    console.error('[Vault] Failover error:', err);
     return null;
   }
 }`,
@@ -104,8 +130,17 @@ const LANG_TITLES = {
   curl: 'cURL — Master Waterfall Request',
   js: 'JavaScript (Fetch API) — Master Waterfall',
   python: 'Python (Requests) — Master Waterfall',
-  extension: 'OutFox Extension — Native Lead Dispatcher',
+  extension: 'Extension — Native Lead Dispatcher',
 };
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 // =========================================================================
 // 1. AUTH & PASSKEY MANAGEMENT
@@ -137,7 +172,7 @@ function updatePasskeyDisplay() {
 }
 
 async function authFetch(url, options = {}) {
-  let passkey = getAdminPasskey();
+  const passkey = getAdminPasskey();
   const headers = {
     'x-api-key': passkey,
     'x-admin-key': passkey,
@@ -209,7 +244,59 @@ async function verifyAndUnlock(passkey) {
 }
 
 // =========================================================================
-// 2. DATA FETCHING & UI RENDERING
+// 2. NAVIGATION & SIDEBAR DRAWER
+// =========================================================================
+function openSidebar() {
+  const sidebar = document.getElementById('admin-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (sidebar) sidebar.classList.add('open');
+  if (backdrop) backdrop.classList.add('open');
+}
+
+function closeSidebar() {
+  const sidebar = document.getElementById('admin-sidebar');
+  const backdrop = document.getElementById('sidebar-backdrop');
+  if (sidebar) sidebar.classList.remove('open');
+  if (backdrop) backdrop.classList.remove('open');
+}
+
+function switchSection(section) {
+  if (!SECTION_META[section]) return;
+  activeSection = section;
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.section === section);
+  });
+
+  Object.keys(SECTION_META).forEach((key) => {
+    const el = document.getElementById(`section-${key}`);
+    if (el) {
+      el.style.display = key === section ? 'block' : 'none';
+    }
+  });
+
+  const meta = SECTION_META[section];
+  const titleEl = document.getElementById('topbar-section-title');
+  const subEl = document.getElementById('topbar-section-subtitle');
+  if (titleEl) titleEl.textContent = meta.title;
+  if (subEl) subEl.textContent = meta.subtitle;
+
+  if (section === 'linkedin') {
+    if (!endpointsData) fetchEndpoints();
+    else renderLinkedInWorkspace();
+  } else if (section === 'bots') {
+    fetchAlertBots();
+  } else if (section === 'docs') {
+    updateDocsCode(activeDocsLang);
+  } else if (section === 'pools') {
+    renderKeyPool();
+  }
+
+  closeSidebar();
+}
+
+// =========================================================================
+// 3. DATA FETCHING & UI RENDERING
 // =========================================================================
 async function fetchVaultStatus() {
   try {
@@ -277,52 +364,49 @@ function renderUI() {
   const stats = vaultState.stats || {};
   const pools = vaultState.pools || {};
 
-  // Global KPIs
   const totalKeys = (pools.apollo?.total || 0) + (pools.hunter?.total || 0) + (pools.apify?.total || 0);
   const activeKeys = (pools.apollo?.active || 0) + (pools.hunter?.active || 0) + (pools.apify?.active || 0);
 
-  document.getElementById('stat-total-keys').textContent = totalKeys;
-  document.getElementById('stat-active-keys').textContent = activeKeys;
-  document.getElementById('stat-total-requests').textContent = stats.totalRequests || 0;
-  document.getElementById('stat-failovers').textContent = stats.failoversHandled || 0;
+  const setElText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = val;
+  };
 
-  // Badges
-  document.getElementById('badge-apollo').textContent = pools.apollo?.active || 0;
-  document.getElementById('badge-hunter').textContent = pools.hunter?.active || 0;
-  document.getElementById('badge-apify').textContent = pools.apify?.active || 0;
+  setElText('stat-total-keys', totalKeys);
+  setElText('stat-active-keys', activeKeys);
+  setElText('stat-total-requests', stats.totalRequests || 0);
+  setElText('stat-failovers', stats.failoversHandled || 0);
 
-  const keyPoolWorkspace = document.getElementById('key-pool-workspace');
-  const linkedinWorkspace = document.getElementById('linkedin-endpoints-workspace');
+  setElText('badge-apollo', pools.apollo?.active || 0);
+  setElText('badge-hunter', pools.hunter?.active || 0);
+  setElText('badge-apify', pools.apify?.active || 0);
+  setElText('nav-badge-pools', `${activeKeys}/${totalKeys}`);
 
-  if (activeProvider === 'linkedin') {
-    if (keyPoolWorkspace) keyPoolWorkspace.style.display = 'none';
-    if (linkedinWorkspace) linkedinWorkspace.style.display = 'flex';
-    if (!endpointsData) {
-      fetchEndpoints();
-    } else {
-      renderLinkedInWorkspace();
-    }
-    fetchAlertBots();
-    return;
-  }
+  renderKeyPool();
+}
 
-  // Regular key pool mode
-  if (keyPoolWorkspace) keyPoolWorkspace.style.display = 'grid';
-  if (linkedinWorkspace) linkedinWorkspace.style.display = 'none';
+function renderKeyPool() {
+  if (!vaultState) return;
 
+  const pools = vaultState.pools || {};
   const currentPool = pools[activeProvider] || { total: 0, active: 0, keys: [] };
   const provName = PROVIDER_NAMES[activeProvider] || activeProvider;
 
-  document.getElementById('ingest-title').textContent = `Add ${provName} Keys`;
-  document.getElementById('pool-table-title').textContent = `${provName} Keys Pool`;
-  document.getElementById('pool-active-summary').textContent = `${currentPool.active} Active · ${currentPool.total - currentPool.active} Inactive/Exhausted`;
+  const ingestTitle = document.getElementById('ingest-title');
+  const tableTitle = document.getElementById('pool-table-title');
+  const activeSummary = document.getElementById('pool-active-summary');
+  if (ingestTitle) ingestTitle.textContent = `Add ${provName} Keys`;
+  if (tableTitle) tableTitle.textContent = `${provName} Keys Pool`;
+  if (activeSummary) {
+    activeSummary.textContent = `${currentPool.active} Active · ${currentPool.total - currentPool.active} Inactive/Exhausted`;
+  }
 
-  // Render Table Rows
   const tbody = document.getElementById('keys-table-body');
+  if (!tbody) return;
   const keys = currentPool.keys || [];
 
   if (keys.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="empty-row">No keys loaded in the ${provName} pool yet. Paste accounts in the left box to begin load-balancing.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-row">No keys loaded in the ${escapeHtml(provName)} pool yet. Paste accounts in the left box to begin load-balancing.</td></tr>`;
     return;
   }
 
@@ -343,24 +427,24 @@ function renderUI() {
       }
 
       const details = k.error
-        ? `<span class="diag-error">${k.error}</span>`
-        : `<span class="diag-ok">${k.creditsRemaining || 'Verified & Ready'}</span>`;
+        ? `<span class="diag-error">${escapeHtml(k.error)}</span>`
+        : `<span class="diag-ok">${escapeHtml(k.creditsRemaining || 'Verified & Ready')}</span>`;
 
       return `
       <tr>
         <td>
           <div class="key-cell-wrap">
-            <span class="key-code">${k.masked}</span>
+            <span class="key-code">${escapeHtml(k.masked)}</span>
             <span class="key-idx">#${idx + 1}</span>
           </div>
         </td>
         <td><span class="status-pill ${statusClass}">${statusLabel}</span></td>
         <td>${details}</td>
-        <td><span class="usage-count">${k.usageCount || 0}</span> reqs</td>
+        <td><span class="usage-count">${Number(k.usageCount) || 0}</span> reqs</td>
         <td style="text-align: right;">
           <div class="row-actions">
-            <button type="button" class="action-btn-mini btn-test-single" data-key="${k.masked}" data-id="${k.id}">⚡ Test</button>
-            <button type="button" class="action-btn-mini action-btn-del" data-id="${k.id}" title="Remove Key">🗑️</button>
+            <button type="button" class="action-btn-mini btn-test-single" data-key="${escapeHtml(k.masked)}" data-id="${escapeHtml(k.id)}">⚡ Test</button>
+            <button type="button" class="action-btn-mini action-btn-del" data-id="${escapeHtml(k.id)}" title="Remove Key">🗑️</button>
           </div>
         </td>
       </tr>
@@ -368,12 +452,11 @@ function renderUI() {
     })
     .join('');
 
-  // Wire single delete buttons
   tbody.querySelectorAll('.action-btn-del').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.id;
       if (confirm('Are you sure you want to remove this account key from the pool?')) {
-        await authFetch(`/admin/vault/key?provider=${activeProvider}&id=${id}`, {
+        await authFetch(`/admin/vault/key?provider=${encodeURIComponent(activeProvider)}&id=${encodeURIComponent(id)}`, {
           method: 'DELETE',
         });
         fetchVaultStatus();
@@ -381,7 +464,6 @@ function renderUI() {
     });
   });
 
-  // Wire single test buttons
   tbody.querySelectorAll('.btn-test-single').forEach((btn) => {
     btn.addEventListener('click', async () => {
       btn.textContent = 'Testing...';
@@ -397,7 +479,7 @@ function renderUI() {
 }
 
 // =========================================================================
-// 3. LINKEDIN ENDPOINTS WORKSPACE & SCORECARD
+// 4. LINKEDIN ENDPOINTS WORKSPACE & SCORECARD
 // =========================================================================
 function renderLinkedInWorkspace() {
   if (!endpointsData) return;
@@ -413,25 +495,22 @@ function renderLinkedInWorkspace() {
     else degradedCount++;
   });
 
-  // Badge on tab
   const badge = document.getElementById('badge-linkedin');
   if (badge) {
     if (degradedCount > 0) {
       badge.textContent = `${degradedCount} Degraded`;
-      badge.className = 'tab-badge text-danger';
+      badge.className = 'nav-badge text-danger';
     } else {
       badge.textContent = `${healthyCount} Healthy`;
-      badge.className = 'tab-badge text-green';
+      badge.className = 'nav-badge text-green';
     }
   }
 
-  // Summary header
   const summary = document.getElementById('linkedin-scorecard-summary');
   if (summary) {
     summary.textContent = `${keys.length} Endpoints · ${healthyCount} Healthy · ${degradedCount} Degraded · Updated ${formatRelativeTime(endpointsData.updatedAt)}`;
   }
 
-  // Audit status indicator
   const auditTag = document.getElementById('audit-status-indicator');
   if (auditTag && !isAuditing) {
     if (endpointsData.auditRequestedAt) {
@@ -443,11 +522,28 @@ function renderLinkedInWorkspace() {
     }
   }
 
-  // Render cards grid
   const grid = document.getElementById('endpoints-grid');
   if (!grid) return;
 
-  grid.innerHTML = keys
+  const queryLower = endpointSearchQuery.trim().toLowerCase();
+  const filteredKeys = keys.filter((k) => {
+    const ep = endpoints[k];
+    const isHealthy = ep.status === 'healthy';
+    if (endpointStatusFilter === 'healthy' && !isHealthy) return false;
+    if (endpointStatusFilter === 'degraded' && isHealthy) return false;
+    if (queryLower) {
+      const hay = `${k} ${ep.name || ''} ${ep.url || ''}`.toLowerCase();
+      if (!hay.includes(queryLower)) return false;
+    }
+    return true;
+  });
+
+  if (filteredKeys.length === 0) {
+    grid.innerHTML = `<div class="empty-bots-note">No endpoints match the current filter.</div>`;
+    return;
+  }
+
+  grid.innerHTML = filteredKeys
     .map((k) => {
       const ep = endpoints[k];
       const isHealthy = ep.status === 'healthy';
@@ -455,30 +551,31 @@ function renderLinkedInWorkspace() {
       const statusLabel = isHealthy ? `🟢 Healthy (${ep.lastStatus || 200})` : `🔴 Degraded (${ep.lastStatus || 404})`;
       const methodBadgeClass = ep.method === 'POST' ? 'post' : ep.method === 'GET' ? 'get' : 'put';
 
-      const sduiTag = ep.sduiid ? `<span class="tag-meta">SDUI: <code>${ep.sduiid}</code></span>` : '';
-      const queryIdTag = ep.queryId ? `<span class="tag-meta">QueryID: <code>${ep.queryId}</code></span>` : '';
+      const sduiTag = ep.sduiid ? `<span class="tag-meta">SDUI: <code>${escapeHtml(ep.sduiid)}</code></span>` : '';
+      const queryIdTag = ep.queryId ? `<span class="tag-meta">QueryID: <code>${escapeHtml(ep.queryId)}</code></span>` : '';
       const latencyTag = ep.lastLatencyMs ? `<span class="tag-meta">⏱️ ${ep.lastLatencyMs}ms</span>` : '';
-      const errorTag = ep.lastError ? `<span class="diag-error">${ep.lastError}</span>` : `<span class="diag-ok">Healthy</span>`;
+      const errorTag = ep.lastError ? `<span class="diag-error">${escapeHtml(ep.lastError)}</span>` : `<span class="diag-ok">Healthy</span>`;
+      const metaCount = ep.meta && typeof ep.meta === 'object' ? Object.keys(ep.meta).length : 0;
 
       return `
-      <div class="endpoint-card" data-key="${k}">
+      <div class="endpoint-card" data-key="${escapeHtml(k)}">
         <div class="endpoint-card-head">
           <div class="ep-title-group">
-            <span class="http-badge ${methodBadgeClass}">${ep.method}</span>
-            <span class="ep-name">${ep.name || k}</span>
-            <span class="key-code">${k}</span>
+            <span class="http-badge ${methodBadgeClass}">${escapeHtml(ep.method || 'GET')}</span>
+            <span class="ep-name">${escapeHtml(ep.name || k)}</span>
+            <span class="key-code">${escapeHtml(k)}</span>
           </div>
           <div class="btn-group">
             <span class="status-pill ${statusClass}">${statusLabel}</span>
-            <button type="button" class="btn-secondary btn-sm btn-edit-ep" data-key="${k}">
+            <button type="button" class="btn-secondary btn-sm btn-edit-ep" data-key="${escapeHtml(k)}">
               ✏️ Edit & Hot-Swap
             </button>
           </div>
         </div>
 
         <div class="endpoint-url-box">
-          <code>${ep.url}</code>
-          <button type="button" class="btn-copy-mini btn-copy-ep-url" data-url="${ep.url}">
+          <code>${escapeHtml(ep.url)}</code>
+          <button type="button" class="btn-copy-mini btn-copy-ep-url" data-url="${escapeHtml(ep.url)}">
             📋 Copy URL
           </button>
         </div>
@@ -489,19 +586,19 @@ function renderLinkedInWorkspace() {
           ${latencyTag}
           ${sduiTag}
           ${queryIdTag}
-          <span style="margin-left: auto; display: flex; gap: 6px; align-items: center;">
-            ${ep.mode === 'dom_first' ? '<span style="background: rgba(255,107,0,0.15); color: #ff6b00; padding: 2px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;">DOM First</span>' : '<span style="background: rgba(0,200,83,0.1); color: #00c853; padding: 2px 6px; border-radius: 4px; font-size: 11px;">SDUI First</span>'}
-            ${ep.meta && typeof ep.meta === 'object' && Object.keys(ep.meta).length > 0 ? `<span style="background: rgba(41,121,255,0.12); color: #2979ff; padding: 2px 6px; border-radius: 4px; font-size: 11px;">JSON Meta (${Object.keys(ep.meta).length})</span>` : ''}
+          <span class="ep-strategy-badges">
+            ${ep.mode === 'dom_first' ? '<span class="strategy-pill dom">DOM First</span>' : '<span class="strategy-pill sdui">SDUI First</span>'}
+            ${metaCount > 0 ? `<span class="strategy-pill meta">JSON Meta (${metaCount})</span>` : ''}
           </span>
         </div>
 
         <div class="capture-guide-box">
-          <div class="guide-title">🛠️ Developer F12 Capture Guide (${ep.captureGuide?.captureType || (ep.method === 'POST' ? 'POST_ACTION' : 'GET_LIST')})</div>
+          <div class="guide-title">🛠️ Developer F12 Capture Guide (${escapeHtml(ep.captureGuide?.captureType || (ep.method === 'POST' ? 'POST_ACTION' : 'GET_LIST'))})</div>
           <div class="guide-grid">
-            <div><b>Page:</b> <a href="${ep.captureGuide?.pageUrl || 'https://www.linkedin.com/'}" target="_blank" rel="noopener noreferrer">${ep.captureGuide?.pageUrl || 'LinkedIn Page'}</a></div>
-            <div><b>Network Filter:</b> <code>${ep.captureGuide?.networkFilter || (ep.method === 'POST' ? 'status-code:200 method:POST' : 'status-code:200 larger-than:3k')}</code></div>
-            <div><b>Action:</b> ${ep.captureGuide?.action || 'Perform action'}</div>
-            <div><b>Hint / Target:</b> <code>${ep.captureGuide?.hint || ep.captureGuide?.copyTarget || 'Request URL'}</code></div>
+            <div><b>Page:</b> <a href="${escapeHtml(ep.captureGuide?.pageUrl || 'https://www.linkedin.com/')}" target="_blank" rel="noopener noreferrer">${escapeHtml(ep.captureGuide?.pageUrl || 'LinkedIn Page')}</a></div>
+            <div><b>Network Filter:</b> <code>${escapeHtml(ep.captureGuide?.networkFilter || (ep.method === 'POST' ? 'status-code:200 method:POST' : 'status-code:200 larger-than:3k'))}</code></div>
+            <div><b>Action:</b> ${escapeHtml(ep.captureGuide?.action || 'Perform action')}</div>
+            <div><b>Hint / Target:</b> <code>${escapeHtml(ep.captureGuide?.hint || ep.captureGuide?.copyTarget || 'Request URL')}</code></div>
           </div>
         </div>
       </div>
@@ -509,17 +606,17 @@ function renderLinkedInWorkspace() {
     })
     .join('');
 
-  // Wire Copy URL buttons
   grid.querySelectorAll('.btn-copy-ep-url').forEach((btn) => {
     btn.addEventListener('click', () => {
       const url = btn.dataset.url;
       navigator.clipboard.writeText(url);
       btn.textContent = '✓ Copied';
-      setTimeout(() => (btn.textContent = '📋 Copy URL'), 1500);
+      setTimeout(() => {
+        btn.textContent = '📋 Copy URL';
+      }, 1500);
     });
   });
 
-  // Wire Edit buttons
   grid.querySelectorAll('.btn-edit-ep').forEach((btn) => {
     btn.addEventListener('click', () => {
       openEditModal(btn.dataset.key);
@@ -528,17 +625,21 @@ function renderLinkedInWorkspace() {
 }
 
 // =========================================================================
-// 4. DYNAMIC MULTI-BOT TELEGRAM MANAGER
+// 5. DYNAMIC MULTI-BOT TELEGRAM MANAGER
 // =========================================================================
 function renderBotsGrid() {
   const container = document.getElementById('bots-grid');
   const countSummary = document.getElementById('bots-count-summary');
-  if (!container) return;
+  const navBadge = document.getElementById('nav-badge-bots');
 
   const activeCount = alertBots.filter((b) => b.enabled !== false).length;
+  if (navBadge) {
+    navBadge.textContent = `${activeCount}/${alertBots.length}`;
+  }
   if (countSummary) {
     countSummary.textContent = `${activeCount} of ${alertBots.length} Active · Simultaneous broadcast on failure`;
   }
+  if (!container) return;
 
   if (alertBots.length === 0) {
     container.innerHTML = `
@@ -558,21 +659,21 @@ function renderBotsGrid() {
       const toggleLabel = isEnabled ? '⏸️ Disable' : '▶️ Enable';
 
       return `
-      <div class="bot-card ${isEnabled ? '' : 'disabled'}" data-id="${bot.id}">
+      <div class="bot-card ${isEnabled ? '' : 'disabled'}" data-id="${escapeHtml(bot.id)}">
         <div class="bot-card-head">
-          <span class="bot-name">${bot.label || 'Telegram Bot'}</span>
+          <span class="bot-name">${escapeHtml(bot.label || 'Telegram Bot')}</span>
           ${statusPill}
         </div>
         <div class="bot-details">
-          <span>Token: <code>${bot.botToken}</code></span>
-          <span>Chat ID: <code>${bot.chatId}</code></span>
+          <span>Token: <code>${escapeHtml(bot.botToken)}</code></span>
+          <span>Chat ID: <code>${escapeHtml(bot.chatId)}</code></span>
           <span style="color: var(--text-muted); font-size: 11px;">Added ${formatRelativeTime(bot.createdAt)}</span>
         </div>
         <div class="bot-actions-row">
-          <button type="button" class="action-btn-mini btn-toggle-bot" data-id="${bot.id}" data-enabled="${!isEnabled}">
+          <button type="button" class="action-btn-mini btn-toggle-bot" data-id="${escapeHtml(bot.id)}" data-enabled="${!isEnabled}">
             ${toggleLabel}
           </button>
-          <button type="button" class="action-btn-mini action-btn-del btn-delete-bot" data-id="${bot.id}" title="Remove Bot">
+          <button type="button" class="action-btn-mini action-btn-del btn-delete-bot" data-id="${escapeHtml(bot.id)}" title="Remove Bot">
             🗑️ Delete
           </button>
         </div>
@@ -581,14 +682,13 @@ function renderBotsGrid() {
     })
     .join('');
 
-  // Wire Toggle Buttons
   container.querySelectorAll('.btn-toggle-bot').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.id;
       const shouldEnable = btn.dataset.enabled === 'true';
       btn.disabled = true;
       try {
-        const res = await authFetch(`/api/alert-bots/${id}`, {
+        const res = await authFetch(`/api/alert-bots/${encodeURIComponent(id)}`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ enabled: shouldEnable }),
@@ -598,20 +698,21 @@ function renderBotsGrid() {
           fetchAlertBots();
         } else {
           alert(`Error toggling bot: ${json.error}`);
+          btn.disabled = false;
         }
       } catch (err) {
         alert(`Request failed: ${err.message}`);
+        btn.disabled = false;
       }
     });
   });
 
-  // Wire Delete Buttons
   container.querySelectorAll('.btn-delete-bot').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.id;
       if (confirm('Are you sure you want to remove this Telegram Alert Bot?')) {
         try {
-          const res = await authFetch(`/api/alert-bots/${id}`, {
+          const res = await authFetch(`/api/alert-bots/${encodeURIComponent(id)}`, {
             method: 'DELETE',
           });
           const json = await res.json();
@@ -626,9 +727,6 @@ function renderBotsGrid() {
       }
     });
   });
-      }
-    });
-  });
 }
 
 function openAddBotModal() {
@@ -636,9 +734,12 @@ function openAddBotModal() {
   const errorBox = document.getElementById('add-bot-error');
   if (errorBox) errorBox.style.display = 'none';
 
-  document.getElementById('add-bot-label').value = '';
-  document.getElementById('add-bot-token').value = '';
-  document.getElementById('add-bot-chatid').value = '';
+  const labelEl = document.getElementById('add-bot-label');
+  const tokenEl = document.getElementById('add-bot-token');
+  const chatEl = document.getElementById('add-bot-chatid');
+  if (labelEl) labelEl.value = '';
+  if (tokenEl) tokenEl.value = '';
+  if (chatEl) chatEl.value = '';
 
   if (modal) modal.style.display = 'flex';
 }
@@ -648,7 +749,9 @@ function closeAddBotModal() {
   if (modal) modal.style.display = 'none';
 }
 
-// Edit Endpoint Modal Functions
+// =========================================================================
+// 6. EDIT ENDPOINT MODAL
+// =========================================================================
 function openEditModal(key) {
   if (!endpointsData?.endpoints?.[key]) return;
   const ep = endpointsData.endpoints[key];
@@ -659,21 +762,32 @@ function openEditModal(key) {
   document.getElementById('edit-endpoint-url').value = ep.url || '';
   document.getElementById('edit-endpoint-sduiid').value = ep.sduiid || '';
   document.getElementById('edit-endpoint-queryid').value = ep.queryId || '';
+
   const modeSelect = document.getElementById('edit-endpoint-mode');
   if (modeSelect) modeSelect.value = ep.mode === 'dom_first' ? 'dom_first' : 'sdui_first';
+
   const metaInput = document.getElementById('edit-endpoint-meta');
   if (metaInput) {
-    metaInput.value = ep.meta && typeof ep.meta === 'object' && Object.keys(ep.meta).length > 0 ? JSON.stringify(ep.meta, null, 2) : '';
+    metaInput.value =
+      ep.meta && typeof ep.meta === 'object' && Object.keys(ep.meta).length > 0
+        ? JSON.stringify(ep.meta, null, 2)
+        : '';
     metaInput.style.borderColor = '';
   }
+
   const metaError = document.getElementById('edit-meta-error');
   if (metaError) {
     metaError.style.display = 'none';
     metaError.textContent = '';
   }
+
   const saveBtn = document.getElementById('btn-save-endpoint');
+  const saveBtnHeader = document.getElementById('btn-save-endpoint-header');
   if (saveBtn) saveBtn.disabled = false;
-  document.getElementById('edit-reset-healthy').checked = true;
+  if (saveBtnHeader) saveBtnHeader.disabled = false;
+
+  const resetHealthy = document.getElementById('edit-reset-healthy');
+  if (resetHealthy) resetHealthy.checked = true;
 
   const modal = document.getElementById('modal-edit-endpoint');
   if (modal) modal.style.display = 'flex';
@@ -685,7 +799,7 @@ function closeEditModal() {
 }
 
 // =========================================================================
-// 5. INTERACTIVE DOCUMENTATION MODAL
+// 7. INTERACTIVE API DOCS
 // =========================================================================
 function updateDocsCode(lang) {
   activeDocsLang = lang;
@@ -696,31 +810,36 @@ function updateDocsCode(lang) {
   if (labelElem) labelElem.textContent = LANG_TITLES[lang] || lang;
 
   document.querySelectorAll('.docs-tab-btn').forEach((btn) => {
-    if (btn.dataset.lang === lang) {
-      btn.classList.add('active');
-    } else {
-      btn.classList.remove('active');
-    }
+    btn.classList.toggle('active', btn.dataset.lang === lang);
   });
 }
 
-function openDocsModal() {
-  const modal = document.getElementById('modal-docs-overlay');
-  if (modal) {
-    updateDocsCode(activeDocsLang);
-    modal.style.display = 'flex';
-  }
-}
-
-function closeDocsModal() {
-  const modal = document.getElementById('modal-docs-overlay');
-  if (modal) modal.style.display = 'none';
-}
-
 // =========================================================================
-// 6. EVENT LISTENERS & INITIALIZATION
+// 8. EVENT LISTENERS & INITIALIZATION
 // =========================================================================
 document.addEventListener('DOMContentLoaded', () => {
+  // Sidebar & Mobile Drawer
+  const btnSidebarToggle = document.getElementById('btn-sidebar-toggle');
+  if (btnSidebarToggle) btnSidebarToggle.addEventListener('click', openSidebar);
+
+  const btnSidebarClose = document.getElementById('btn-sidebar-close');
+  if (btnSidebarClose) btnSidebarClose.addEventListener('click', closeSidebar);
+
+  const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+  if (sidebarBackdrop) sidebarBackdrop.addEventListener('click', closeSidebar);
+
+  document.querySelectorAll('.nav-item').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchSection(btn.dataset.section);
+    });
+  });
+
+  document.querySelectorAll('.btn-jump-section').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchSection(btn.dataset.target);
+    });
+  });
+
   // Passkey Unlock Form
   const authForm = document.getElementById('auth-form');
   if (authForm) {
@@ -752,7 +871,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Top Navbar Passkey Pill (Click to change/reset)
+  // Top Navbar Passkey Pill
   const btnNavPasskey = document.getElementById('btn-nav-passkey');
   if (btnNavPasskey) {
     btnNavPasskey.addEventListener('click', async () => {
@@ -773,16 +892,6 @@ document.addEventListener('DOMContentLoaded', () => {
       showAuthOverlay('Vault locked. Enter passkey to unlock.');
     });
   }
-
-  // Docs Modal Open/Close
-  const btnOpenDocs = document.getElementById('btn-open-docs');
-  if (btnOpenDocs) btnOpenDocs.addEventListener('click', openDocsModal);
-
-  const btnCloseDocs = document.getElementById('btn-close-docs');
-  if (btnCloseDocs) btnCloseDocs.addEventListener('click', closeDocsModal);
-
-  const backdropDocs = document.getElementById('modal-docs-backdrop');
-  if (backdropDocs) backdropDocs.addEventListener('click', closeDocsModal);
 
   // Edit Modal Close Listeners
   const btnCloseEdit = document.getElementById('btn-close-edit');
@@ -822,7 +931,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const backdropAddBot = document.getElementById('modal-add-bot-backdrop');
   if (backdropAddBot) backdropAddBot.addEventListener('click', closeAddBotModal);
 
-  // Header Save Button for Add Bot Modal
   const btnSaveBotHeader = document.getElementById('btn-save-bot-header');
   if (btnSaveBotHeader) {
     btnSaveBotHeader.addEventListener('click', () => {
@@ -837,11 +945,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Escape closes open modals & mobile drawer
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      closeDocsModal();
       closeEditModal();
       closeAddBotModal();
+      closeSidebar();
     }
   });
 
@@ -883,11 +992,9 @@ document.addEventListener('DOMContentLoaded', () => {
           closeAddBotModal();
           fetchAlertBots();
           alert(`Successfully registered alert bot: "${json.bot.label}"!`);
-        } else {
-          if (errorBox) {
-            errorBox.textContent = json.error || 'Failed to add bot';
-            errorBox.style.display = 'block';
-          }
+        } else if (errorBox) {
+          errorBox.textContent = json.error || 'Failed to add bot';
+          errorBox.style.display = 'block';
         }
       } catch (err) {
         if (errorBox) {
@@ -896,7 +1003,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
       } finally {
         if (saveBtn) {
-          saveBtn.textContent = '➕ Add Bot';
+          saveBtn.textContent = '➕ Add Alert Bot';
           saveBtn.disabled = false;
         }
         if (saveBtnHeader) saveBtnHeader.disabled = false;
@@ -904,7 +1011,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Send Test Alert Button ("🔔 Send Test Alert")
+  // Send Test Alert Button
   const btnTestAlerts = document.getElementById('btn-test-alert-bots');
   if (btnTestAlerts) {
     btnTestAlerts.addEventListener('click', async () => {
@@ -950,10 +1057,12 @@ document.addEventListener('DOMContentLoaded', () => {
   function validateMetaJson() {
     if (!metaInput) return true;
     const val = metaInput.value.trim();
+    const saveBtnHdr = document.getElementById('btn-save-endpoint-header');
     if (!val) {
       if (metaError) metaError.style.display = 'none';
       metaInput.style.borderColor = '';
       if (saveBtn) saveBtn.disabled = false;
+      if (saveBtnHdr) saveBtnHdr.disabled = false;
       return true;
     }
     try {
@@ -962,16 +1071,18 @@ document.addEventListener('DOMContentLoaded', () => {
         throw new Error('Meta must be a valid JSON object {...}');
       }
       if (metaError) metaError.style.display = 'none';
-      metaInput.style.borderColor = '#00c853';
+      metaInput.style.borderColor = '#16a34a';
       if (saveBtn) saveBtn.disabled = false;
+      if (saveBtnHdr) saveBtnHdr.disabled = false;
       return true;
     } catch (err) {
       if (metaError) {
         metaError.textContent = '⚠️ Invalid JSON: ' + err.message;
         metaError.style.display = 'block';
       }
-      metaInput.style.borderColor = '#e53935';
+      metaInput.style.borderColor = '#dc2626';
       if (saveBtn) saveBtn.disabled = true;
+      if (saveBtnHdr) saveBtnHdr.disabled = true;
       return false;
     }
   }
@@ -1001,17 +1112,17 @@ document.addEventListener('DOMContentLoaded', () => {
       if (metaRaw) {
         try {
           meta = JSON.parse(metaRaw);
-        } catch (e) {
-          alert('Invalid JSON in Payload Metadata: ' + e.message);
+        } catch (parseErr) {
+          alert('Invalid JSON in Payload Metadata: ' + parseErr.message);
           return;
         }
       }
 
-      const saveBtn = document.getElementById('btn-save-endpoint');
+      const saveBtnEl = document.getElementById('btn-save-endpoint');
       const saveBtnHeader = document.getElementById('btn-save-endpoint-header');
-      if (saveBtn) {
-        saveBtn.textContent = 'Saving...';
-        saveBtn.disabled = true;
+      if (saveBtnEl) {
+        saveBtnEl.textContent = 'Saving...';
+        saveBtnEl.disabled = true;
       }
       if (saveBtnHeader) saveBtnHeader.disabled = true;
 
@@ -1033,16 +1144,35 @@ document.addEventListener('DOMContentLoaded', () => {
       } catch (err) {
         alert(`Update request failed: ${err.message}`);
       } finally {
-        if (saveBtn) {
-          saveBtn.textContent = '💾 Save & Hot-Update';
-          saveBtn.disabled = false;
+        if (saveBtnEl) {
+          saveBtnEl.textContent = '💾 Save & Hot-Update';
+          saveBtnEl.disabled = false;
         }
         if (saveBtnHeader) saveBtnHeader.disabled = false;
       }
     });
   }
 
-  // Audit Request Trigger Button ("🩺 Test All Endpoints")
+  // LinkedIn Endpoints Search & Status Filter
+  const epSearchInput = document.getElementById('endpoint-search-input');
+  if (epSearchInput) {
+    epSearchInput.addEventListener('input', () => {
+      endpointSearchQuery = epSearchInput.value || '';
+      renderLinkedInWorkspace();
+    });
+  }
+
+  document.querySelectorAll('.ep-filter-pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      endpointStatusFilter = btn.dataset.epFilter || 'all';
+      document.querySelectorAll('.ep-filter-pill').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
+      renderLinkedInWorkspace();
+    });
+  });
+
+  // Audit Request Trigger Button
   const btnAudit = document.getElementById('btn-audit-request');
   if (btnAudit) {
     btnAudit.addEventListener('click', async () => {
@@ -1065,7 +1195,6 @@ document.addEventListener('DOMContentLoaded', () => {
         if (json.ok) {
           btnAudit.textContent = '🩺 Waiting for Extension...';
 
-          // Poll /api/endpoints every 2 seconds for 16 seconds to capture results pushed by extension
           let pollCount = 0;
           const pollInterval = setInterval(async () => {
             pollCount++;
@@ -1076,7 +1205,7 @@ document.addEventListener('DOMContentLoaded', () => {
               btnAudit.textContent = '🩺 Test All Endpoints';
               btnAudit.disabled = false;
               if (auditTag) {
-                auditTag.textContent = `Audited Just now`;
+                auditTag.textContent = 'Audited Just now';
                 auditTag.className = 'audit-status-tag';
               }
             }
@@ -1102,7 +1231,6 @@ document.addEventListener('DOMContentLoaded', () => {
     btnRefresh.addEventListener('click', async () => {
       btnRefresh.textContent = '🔄...';
       await fetchEndpoints();
-      await fetchAlertBots();
       btnRefresh.textContent = '🔄 Refresh';
     });
   }
@@ -1133,7 +1261,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Copy Endpoint Button on Bottom Card
+  // Copy Endpoint Button on Overview Card
   const btnCopyEndpoint = document.getElementById('btn-copy-endpoint');
   if (btnCopyEndpoint) {
     btnCopyEndpoint.addEventListener('click', () => {
@@ -1145,13 +1273,13 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Provider Tab Switching
-  document.querySelectorAll('.tab-btn').forEach((btn) => {
+  // Provider Sub-Tab Switching (Apollo, Hunter, Apify)
+  document.querySelectorAll('.subtabs-bar .tab-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('.subtabs-bar .tab-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       activeProvider = btn.dataset.provider;
-      renderUI();
+      renderKeyPool();
     });
   });
 
@@ -1161,7 +1289,10 @@ document.addEventListener('DOMContentLoaded', () => {
     btnAddKeys.addEventListener('click', async () => {
       const textarea = document.getElementById('input-bulk-keys');
       const raw = (textarea ? textarea.value : '').trim();
-      if (!raw) return alert('Please paste one or more keys.');
+      if (!raw) {
+        alert('Please paste one or more keys.');
+        return;
+      }
 
       btnAddKeys.textContent = 'Adding to Pool...';
       btnAddKeys.disabled = true;
@@ -1237,13 +1368,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Initial Fetch & Periodic Sync
   updatePasskeyDisplay();
+  updateDocsCode(activeDocsLang);
   fetchVaultStatus();
   fetchEndpoints();
   fetchAlertBots();
   setInterval(() => {
     fetchVaultStatus();
-    if (activeProvider === 'linkedin') {
+    if (activeSection === 'linkedin') {
       fetchEndpoints();
+    } else if (activeSection === 'bots') {
       fetchAlertBots();
     }
   }, 10000);

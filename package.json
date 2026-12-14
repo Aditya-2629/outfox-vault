@@ -5,6 +5,8 @@
   "main": "src/worker.js",
   "type": "module",
   "scripts": {
+    "build": "node scripts/sync-assets.mjs",
+    "predeploy": "npm run build",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "start": "node server.js"
