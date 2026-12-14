@@ -14,6 +14,15 @@ let activeDocsLang = 'curl';
 let isAuditing = false;
 let endpointSearchQuery = '';
 let endpointStatusFilter = 'all';
+let aiConfigState = {
+  keys: [],
+  keyCount: 0,
+  models: [],
+  paid_fallback_model: '',
+  auto_discover_free: true,
+};
+let aiFreeModelsList = [];
+let aiFreeSearchQuery = '';
 
 const SECTION_META = {
   overview: {
@@ -31,6 +40,14 @@ const SECTION_META = {
   bots: {
     title: 'Telegram Alert Bots',
     subtitle: 'Broadcast degradation alerts & F12 capture guides simultaneously',
+  },
+  feedback: {
+    title: 'Feedback Bot & Inbox',
+    subtitle: 'Dedicated Telegram bot config & incoming multi-app feedback submissions',
+  },
+  ai: {
+    title: 'AI & OpenRouter',
+    subtitle: 'Manage OpenRouter API keys, model fallback priority, and free model discovery',
   },
   docs: {
     title: 'API Docs & Reference',
@@ -286,6 +303,11 @@ function switchSection(section) {
     else renderLinkedInWorkspace();
   } else if (section === 'bots') {
     fetchAlertBots();
+  } else if (section === 'feedback') {
+    fetchFeedbackConfig();
+    fetchFeedbackSubmissions();
+  } else if (section === 'ai') {
+    fetchAiConfig();
   } else if (section === 'docs') {
     updateDocsCode(activeDocsLang);
   } else if (section === 'pools') {
@@ -747,6 +769,371 @@ function openAddBotModal() {
 function closeAddBotModal() {
   const modal = document.getElementById('modal-add-bot');
   if (modal) modal.style.display = 'none';
+}
+
+// =========================================================================
+// 5B. DEDICATED FEEDBACK BOT & INBOX
+// =========================================================================
+function showFeedbackConfigStatus(msg, isOk) {
+  const el = document.getElementById('fb-config-status');
+  if (!el) return;
+  if (!msg) {
+    el.style.display = 'none';
+    return;
+  }
+  el.textContent = msg;
+  el.className = `fb-config-status ${isOk ? 'ok' : 'err'}`;
+  el.style.display = 'block';
+}
+
+function applyFeedbackConfigUI(cfg = {}) {
+  const tokenEl = document.getElementById('fb-bot-token');
+  const chatEl = document.getElementById('fb-bot-chatid');
+  const enabledEl = document.getElementById('fb-bot-enabled');
+  const pill = document.getElementById('fb-bot-status-pill');
+
+  if (tokenEl) tokenEl.value = cfg.botToken || '';
+  if (chatEl) chatEl.value = cfg.chatId || '';
+  if (enabledEl) enabledEl.checked = Boolean(cfg.enabled);
+
+  if (pill) {
+    if (cfg.configured && cfg.enabled) {
+      pill.textContent = '🟢 Active';
+      pill.className = 'status-pill status-active';
+    } else if (cfg.configured) {
+      pill.textContent = '⏸️ Configured (Disabled)';
+      pill.className = 'status-pill status-cooldown';
+    } else {
+      pill.textContent = '⚪ Not Configured';
+      pill.className = 'status-pill status-dead';
+    }
+  }
+}
+
+async function fetchFeedbackConfig() {
+  try {
+    const res = await authFetch('/api/feedback/config');
+    if (res.ok) {
+      const json = await res.json();
+      if (json.ok && json.config) {
+        applyFeedbackConfigUI(json.config);
+      }
+    }
+  } catch (err) {
+    console.error('Failed to fetch feedback config:', err);
+  }
+}
+
+async function fetchFeedbackSubmissions() {
+  try {
+    const res = await authFetch('/api/feedback');
+    if (res.ok) {
+      const json = await res.json();
+      if (json.ok) {
+        renderFeedbackInbox(json.items || []);
+      }
+    }
+  } catch (err) {
+    console.error('Failed to fetch feedback submissions:', err);
+  }
+}
+
+function renderFeedbackInbox(items) {
+  const listEl = document.getElementById('feedback-list');
+  const summaryEl = document.getElementById('fb-inbox-summary');
+  const navBadge = document.getElementById('nav-badge-feedback');
+
+  if (navBadge) navBadge.textContent = items.length;
+  if (summaryEl) {
+    summaryEl.textContent = `${items.length} recent submission${items.length === 1 ? '' : 's'} (newest first)`;
+  }
+  if (!listEl) return;
+
+  if (items.length === 0) {
+    listEl.innerHTML = `<div class="empty-bots-note">No feedback submissions received yet.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = items
+    .map((item) => {
+      const type = ['bug', 'feature', 'feedback'].includes(item.type) ? item.type : 'feedback';
+      const typeLabel = type === 'bug' ? '🐛 bug' : type === 'feature' ? '💡 feature' : '💬 feedback';
+      const timeStr = item.timestamp
+        ? `${formatRelativeTime(item.timestamp)} (${new Date(item.timestamp).toLocaleString()})`
+        : 'Unknown time';
+
+      const metaParts = [];
+      if (item.contactEmail) metaParts.push(`<span>📧 <b>${escapeHtml(item.contactEmail)}</b></span>`);
+      if (item.version) metaParts.push(`<span>🏷️ v${escapeHtml(item.version)}</span>`);
+      if (item.platform) metaParts.push(`<span>💻 ${escapeHtml(item.platform)}</span>`);
+      if (item.imageCount > 0) metaParts.push(`<span>🖼️ ${item.imageCount} image${item.imageCount > 1 ? 's' : ''}</span>`);
+      if (item.pageUrl) {
+        metaParts.push(
+          `<span>🔗 <a href="${escapeHtml(item.pageUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(item.pageUrl)}</a></span>`
+        );
+      }
+
+      return `
+      <div class="feedback-item">
+        <div class="feedback-item-head">
+          <div class="feedback-item-badges">
+            <span class="feedback-app-name">${escapeHtml(item.app || 'Unknown App')}</span>
+            <span class="fb-type-badge ${type}">${typeLabel}</span>
+          </div>
+          <span class="feedback-time">${escapeHtml(timeStr)}</span>
+        </div>
+        <div class="feedback-message">${escapeHtml(item.message || '')}</div>
+        ${metaParts.length > 0 ? `<div class="feedback-meta-row">${metaParts.join('')}</div>` : ''}
+      </div>
+    `;
+    })
+    .join('');
+}
+
+// =========================================================================
+// 5C. AI & OPENROUTER MANAGEMENT
+// =========================================================================
+function showAiConfigStatus(msg, isOk) {
+  const el = document.getElementById('ai-config-status');
+  if (!el) return;
+  if (!msg) {
+    el.style.display = 'none';
+    return;
+  }
+  el.textContent = msg;
+  el.className = `fb-config-status ${isOk ? 'ok' : 'err'}`;
+  el.style.display = 'block';
+}
+
+function applyAiConfigUI(cfg) {
+  aiConfigState = {
+    keys: Array.isArray(cfg?.keys) ? cfg.keys : [],
+    keyCount: Number(cfg?.keyCount) || 0,
+    models: Array.isArray(cfg?.models) ? [...cfg.models] : [],
+    paid_fallback_model: cfg?.paid_fallback_model || '',
+    auto_discover_free: cfg?.auto_discover_free !== undefined ? Boolean(cfg.auto_discover_free) : true,
+  };
+
+  const navBadge = document.getElementById('nav-badge-ai');
+  if (navBadge) navBadge.textContent = aiConfigState.keyCount;
+
+  const summary = document.getElementById('ai-keys-summary');
+  if (summary) {
+    summary.textContent = `${aiConfigState.keyCount} key${aiConfigState.keyCount === 1 ? '' : 's'} configured in Vault KV`;
+  }
+
+  const paidInput = document.getElementById('ai-paid-fallback-input');
+  if (paidInput) paidInput.value = aiConfigState.paid_fallback_model;
+
+  const autoCheck = document.getElementById('ai-auto-discover-checkbox');
+  if (autoCheck) autoCheck.checked = aiConfigState.auto_discover_free;
+
+  renderAiKeys();
+  renderAiModels();
+  renderAiFreeChecklist();
+}
+
+async function fetchAiConfig() {
+  try {
+    const res = await authFetch('/api/ai/config');
+    if (res.ok) {
+      const json = await res.json();
+      if (json.ok && json.config) {
+        applyAiConfigUI(json.config);
+      }
+    }
+  } catch (err) {
+    console.error('Failed to fetch AI config:', err);
+  }
+}
+
+function renderAiKeys() {
+  const listEl = document.getElementById('ai-keys-list');
+  if (!listEl) return;
+
+  if (!aiConfigState.keys.length) {
+    listEl.innerHTML = `<div class="empty-bots-note">No OpenRouter keys configured yet.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = aiConfigState.keys
+    .map(
+      (k) => `
+      <div class="ai-list-row">
+        <div class="ai-list-row-main">
+          <span class="key-idx">#${k.index}</span>
+          <code>${escapeHtml(k.masked)}</code>
+        </div>
+        <button type="button" class="action-btn-mini action-btn-del btn-ai-del-key" data-index="${k.index}" title="Delete Key">
+          🗑️ Delete
+        </button>
+      </div>
+    `
+    )
+    .join('');
+
+  listEl.querySelectorAll('.btn-ai-del-key').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.index);
+      if (!confirm(`Remove OpenRouter key #${idx}?`)) return;
+      btn.disabled = true;
+      try {
+        const res = await authFetch('/api/ai/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ removeKeyIndices: [idx] }),
+        });
+        const json = await res.json();
+        if (json.ok && json.config) {
+          applyAiConfigUI(json.config);
+          showAiConfigStatus('✅ Key removed.', true);
+        } else {
+          showAiConfigStatus(`❌ ${json.error || 'Failed to remove key'}`, false);
+        }
+      } catch (err) {
+        showAiConfigStatus(`❌ Network error: ${err.message}`, false);
+      }
+    });
+  });
+}
+
+function renderAiModels() {
+  const listEl = document.getElementById('ai-models-list');
+  if (!listEl) return;
+
+  if (!aiConfigState.models.length) {
+    listEl.innerHTML = `<div class="empty-bots-note">No models selected. Pick from Free Models below or add a custom ID.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = aiConfigState.models
+    .map(
+      (modelId, idx) => `
+      <div class="ai-list-row">
+        <div class="ai-list-row-main">
+          <span class="key-idx">#${idx + 1}</span>
+          <code>${escapeHtml(modelId)}</code>
+        </div>
+        <div class="row-actions">
+          <button type="button" class="action-btn-mini btn-ai-model-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="Move Up">▲</button>
+          <button type="button" class="action-btn-mini btn-ai-model-down" data-idx="${idx}" ${idx === aiConfigState.models.length - 1 ? 'disabled' : ''} title="Move Down">▼</button>
+          <button type="button" class="action-btn-mini action-btn-del btn-ai-model-rm" data-idx="${idx}" title="Remove">✕</button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+
+  listEl.querySelectorAll('.btn-ai-model-up').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.idx);
+      if (i > 0) {
+        const arr = aiConfigState.models;
+        [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]];
+        renderAiModels();
+      }
+    });
+  });
+
+  listEl.querySelectorAll('.btn-ai-model-down').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.idx);
+      const arr = aiConfigState.models;
+      if (i < arr.length - 1) {
+        [arr[i], arr[i + 1]] = [arr[i + 1], arr[i]];
+        renderAiModels();
+      }
+    });
+  });
+
+  listEl.querySelectorAll('.btn-ai-model-rm').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.idx);
+      aiConfigState.models.splice(i, 1);
+      renderAiModels();
+      renderAiFreeChecklist();
+    });
+  });
+}
+
+async function fetchAiFreeModels(forceRefresh = false) {
+  const btn = document.getElementById('btn-ai-fetch-free');
+  const summary = document.getElementById('ai-free-models-summary');
+  if (btn) {
+    btn.textContent = '🔄 Fetching...';
+    btn.disabled = true;
+  }
+  try {
+    const url = forceRefresh ? '/api/ai/free-models?refresh=1' : '/api/ai/free-models';
+    const res = await authFetch(url);
+    const json = await res.json();
+    if (json.ok && Array.isArray(json.models)) {
+      aiFreeModelsList = json.models;
+      if (summary) {
+        summary.textContent = `${aiFreeModelsList.length} live free models available on OpenRouter`;
+      }
+      renderAiFreeChecklist();
+    } else if (summary) {
+      summary.textContent = `Error: ${json.error || 'Failed to fetch free models'}`;
+    }
+  } catch (err) {
+    if (summary) summary.textContent = `Network error: ${err.message}`;
+  } finally {
+    if (btn) {
+      btn.textContent = '🔄 Fetch Free Models';
+      btn.disabled = false;
+    }
+  }
+}
+
+function renderAiFreeChecklist() {
+  const container = document.getElementById('ai-free-models-list');
+  if (!container) return;
+
+  if (!aiFreeModelsList.length) return;
+
+  const q = aiFreeSearchQuery.trim().toLowerCase();
+  const filtered = aiFreeModelsList.filter((m) => {
+    if (!q) return true;
+    return `${m.name || ''} ${m.id || ''}`.toLowerCase().includes(q);
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = `<div class="empty-bots-note">No free models match "${escapeHtml(aiFreeSearchQuery)}".</div>`;
+    return;
+  }
+
+  const selectedSet = new Set(aiConfigState.models);
+  container.innerHTML = filtered
+    .map((m) => {
+      const checked = selectedSet.has(m.id) ? 'checked' : '';
+      const ctxStr = m.context_length ? `${Math.round(m.context_length / 1000)}k ctx` : 'ctx n/a';
+      return `
+      <label class="ai-free-item">
+        <input type="checkbox" class="ai-free-checkbox" data-model-id="${escapeHtml(m.id)}" ${checked} />
+        <div class="ai-free-item-info">
+          <span class="ai-free-item-name">${escapeHtml(m.name || m.id)}</span>
+          <span class="ai-free-item-meta">${escapeHtml(m.id)} · ${ctxStr}</span>
+        </div>
+      </label>
+    `;
+    })
+    .join('');
+
+  container.querySelectorAll('.ai-free-checkbox').forEach((cb) => {
+    cb.addEventListener('change', () => {
+      const id = cb.dataset.modelId;
+      if (!id) return;
+      if (cb.checked) {
+        if (!aiConfigState.models.includes(id)) {
+          aiConfigState.models.push(id);
+        }
+      } else {
+        aiConfigState.models = aiConfigState.models.filter((m) => m !== id);
+      }
+      renderAiModels();
+    });
+  });
 }
 
 // =========================================================================
@@ -1366,18 +1753,235 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Dedicated Feedback Bot Config Form & Test Button
+  const formFeedbackCfg = document.getElementById('form-feedback-config');
+  if (formFeedbackCfg) {
+    formFeedbackCfg.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const botToken = (document.getElementById('fb-bot-token')?.value || '').trim();
+      const chatId = (document.getElementById('fb-bot-chatid')?.value || '').trim();
+      const enabled = Boolean(document.getElementById('fb-bot-enabled')?.checked);
+      const saveBtnFb = document.getElementById('btn-save-fb-config');
+
+      if (saveBtnFb) {
+        saveBtnFb.textContent = 'Saving...';
+        saveBtnFb.disabled = true;
+      }
+      showFeedbackConfigStatus('', true);
+
+      try {
+        const res = await authFetch('/api/feedback/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ botToken, chatId, enabled }),
+        });
+        const json = await res.json();
+        if (json.ok && json.config) {
+          applyFeedbackConfigUI(json.config);
+          showFeedbackConfigStatus('✅ Feedback Bot configuration saved to Vault KV.', true);
+        } else {
+          showFeedbackConfigStatus(`❌ ${json.error || 'Failed to save config'}`, false);
+        }
+      } catch (err) {
+        showFeedbackConfigStatus(`❌ Network error: ${err.message}`, false);
+      } finally {
+        if (saveBtnFb) {
+          saveBtnFb.textContent = '💾 Save Config';
+          saveBtnFb.disabled = false;
+        }
+      }
+    });
+  }
+
+  const btnTestFbBot = document.getElementById('btn-test-fb-bot');
+  if (btnTestFbBot) {
+    btnTestFbBot.addEventListener('click', async () => {
+      btnTestFbBot.textContent = '🔔 Sending...';
+      btnTestFbBot.disabled = true;
+      showFeedbackConfigStatus('', true);
+
+      try {
+        const res = await authFetch('/api/feedback/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        const json = await res.json();
+        if (json.ok) {
+          showFeedbackConfigStatus('✅ Test feedback delivered to Telegram successfully!', true);
+        } else {
+          showFeedbackConfigStatus(`❌ Telegram error: ${json.error || 'Failed to deliver test message'}`, false);
+        }
+      } catch (err) {
+        showFeedbackConfigStatus(`❌ Network error: ${err.message}`, false);
+      } finally {
+        btnTestFbBot.textContent = '🔔 Send Test Feedback';
+        btnTestFbBot.disabled = false;
+      }
+    });
+  }
+
+  const btnRefreshFeedback = document.getElementById('btn-refresh-feedback');
+  if (btnRefreshFeedback) {
+    btnRefreshFeedback.addEventListener('click', async () => {
+      btnRefreshFeedback.textContent = '🔄...';
+      await fetchFeedbackSubmissions();
+      btnRefreshFeedback.textContent = '🔄 Refresh';
+    });
+  }
+
+  // AI & OpenRouter Management Controls
+  const btnAiAddKeys = document.getElementById('btn-ai-add-keys');
+  if (btnAiAddKeys) {
+    btnAiAddKeys.addEventListener('click', async () => {
+      const textarea = document.getElementById('ai-bulk-keys');
+      const raw = (textarea ? textarea.value : '').trim();
+      const addKeys = raw
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (addKeys.length === 0) {
+        alert('Please paste one or more OpenRouter keys.');
+        return;
+      }
+
+      btnAiAddKeys.textContent = 'Adding...';
+      btnAiAddKeys.disabled = true;
+      showAiConfigStatus('', true);
+
+      try {
+        const res = await authFetch('/api/ai/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ addKeys }),
+        });
+        const json = await res.json();
+        if (json.ok && json.config) {
+          if (textarea) textarea.value = '';
+          applyAiConfigUI(json.config);
+          showAiConfigStatus(`✅ Added ${addKeys.length} OpenRouter key(s) to Vault KV.`, true);
+        } else {
+          showAiConfigStatus(`❌ ${json.error || 'Failed to add keys'}`, false);
+        }
+      } catch (err) {
+        showAiConfigStatus(`❌ Network error: ${err.message}`, false);
+      } finally {
+        btnAiAddKeys.textContent = '➕ Add OpenRouter Keys';
+        btnAiAddKeys.disabled = false;
+      }
+    });
+  }
+
+  const btnAiAddCustomModel = document.getElementById('btn-ai-add-custom-model');
+  if (btnAiAddCustomModel) {
+    btnAiAddCustomModel.addEventListener('click', () => {
+      const input = document.getElementById('ai-custom-model-input');
+      const id = (input ? input.value : '').trim();
+      if (!id) return;
+      if (!aiConfigState.models.includes(id)) {
+        aiConfigState.models.push(id);
+        renderAiModels();
+        renderAiFreeChecklist();
+      }
+      if (input) input.value = '';
+    });
+  }
+
+  const btnAiSaveConfig = document.getElementById('btn-ai-save-config');
+  if (btnAiSaveConfig) {
+    btnAiSaveConfig.addEventListener('click', async () => {
+      const paidFallback = (document.getElementById('ai-paid-fallback-input')?.value || '').trim();
+      const autoDiscover = Boolean(document.getElementById('ai-auto-discover-checkbox')?.checked);
+
+      btnAiSaveConfig.textContent = 'Saving...';
+      btnAiSaveConfig.disabled = true;
+      showAiConfigStatus('', true);
+
+      try {
+        const res = await authFetch('/api/ai/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            models: aiConfigState.models,
+            paid_fallback_model: paidFallback,
+            auto_discover_free: autoDiscover,
+          }),
+        });
+        const json = await res.json();
+        if (json.ok && json.config) {
+          applyAiConfigUI(json.config);
+          showAiConfigStatus('✅ OpenRouter config saved to Vault KV.', true);
+        } else {
+          showAiConfigStatus(`❌ ${json.error || 'Failed to save config'}`, false);
+        }
+      } catch (err) {
+        showAiConfigStatus(`❌ Network error: ${err.message}`, false);
+      } finally {
+        btnAiSaveConfig.textContent = '💾 Save OpenRouter Config';
+        btnAiSaveConfig.disabled = false;
+      }
+    });
+  }
+
+  const btnAiTestProxy = document.getElementById('btn-ai-test-proxy');
+  if (btnAiTestProxy) {
+    btnAiTestProxy.addEventListener('click', async () => {
+      btnAiTestProxy.textContent = '⚡ Testing...';
+      btnAiTestProxy.disabled = true;
+      showAiConfigStatus('', true);
+
+      try {
+        const res = await authFetch('/api/ai/test', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        const json = await res.json();
+        if (json.ok) {
+          showAiConfigStatus(
+            `✅ Success via ${json.model_used} (Key #${json.key_index_used}): "${json.content}"`,
+            true
+          );
+        } else {
+          showAiConfigStatus(`❌ Test failed: ${json.error || 'Unknown error'}`, false);
+        }
+      } catch (err) {
+        showAiConfigStatus(`❌ Network error: ${err.message}`, false);
+      } finally {
+        btnAiTestProxy.textContent = '⚡ Test AI Proxy';
+        btnAiTestProxy.disabled = false;
+      }
+    });
+  }
+
+  const btnAiFetchFree = document.getElementById('btn-ai-fetch-free');
+  if (btnAiFetchFree) {
+    btnAiFetchFree.addEventListener('click', () => fetchAiFreeModels(true));
+  }
+
+  const aiFreeSearchInput = document.getElementById('ai-free-search-input');
+  if (aiFreeSearchInput) {
+    aiFreeSearchInput.addEventListener('input', () => {
+      aiFreeSearchQuery = aiFreeSearchInput.value || '';
+      renderAiFreeChecklist();
+    });
+  }
+
   // Initial Fetch & Periodic Sync
   updatePasskeyDisplay();
   updateDocsCode(activeDocsLang);
   fetchVaultStatus();
   fetchEndpoints();
   fetchAlertBots();
+  fetchFeedbackConfig();
+  fetchFeedbackSubmissions();
+  fetchAiConfig();
   setInterval(() => {
     fetchVaultStatus();
     if (activeSection === 'linkedin') {
       fetchEndpoints();
     } else if (activeSection === 'bots') {
       fetchAlertBots();
+    } else if (activeSection === 'feedback') {
+      fetchFeedbackSubmissions();
     }
   }, 10000);
 });

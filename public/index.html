@@ -197,6 +197,16 @@
             <span class="nav-label">Telegram Alert Bots</span>
             <span class="nav-badge" id="nav-badge-bots">0</span>
           </button>
+          <button type="button" class="nav-item" data-section="feedback">
+            <span class="nav-icon">💬</span>
+            <span class="nav-label">Feedback Bot & Inbox</span>
+            <span class="nav-badge" id="nav-badge-feedback">0</span>
+          </button>
+          <button type="button" class="nav-item" data-section="ai">
+            <span class="nav-icon">🧠</span>
+            <span class="nav-label">AI & OpenRouter</span>
+            <span class="nav-badge" id="nav-badge-ai">0</span>
+          </button>
           <button type="button" class="nav-item" data-section="docs">
             <span class="nav-icon">📖</span>
             <span class="nav-label">API Docs & Reference</span>
@@ -457,6 +467,195 @@
 
               <div class="bots-grid" id="bots-grid">
                 <!-- Dynamically populated by app.js -->
+              </div>
+            </div>
+          </section>
+
+          <!-- 4B. FEEDBACK BOT & INBOX SECTION -->
+          <section id="section-feedback" class="admin-section" style="display: none;">
+            <div class="white-card feedback-config-card">
+              <div class="alert-bots-header">
+                <div class="bots-header-title">
+                  <div class="bots-icon-box" style="background: var(--primary-tint); color: var(--primary); border-color: var(--primary-border);">💬</div>
+                  <div>
+                    <h3 class="bots-heading">Dedicated Feedback Telegram Bot</h3>
+                    <span class="bots-sub">Separate from Developer Alert Bots · Receives user bug reports, feature requests & screenshots</span>
+                  </div>
+                </div>
+                <span class="status-pill status-dead" id="fb-bot-status-pill">Not Configured</span>
+              </div>
+
+              <form id="form-feedback-config" class="feedback-config-form">
+                <div class="form-row form-row-2col">
+                  <div class="form-group">
+                    <label class="form-label" for="fb-bot-token">Feedback Bot Token (from @BotFather)</label>
+                    <input
+                      type="password"
+                      id="fb-bot-token"
+                      class="auth-input"
+                      placeholder="e.g. 7123456789:AAHfkj... (leave masked to keep)"
+                      autocomplete="off"
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="fb-bot-chatid">Chat ID or Group ID</label>
+                    <input
+                      type="text"
+                      id="fb-bot-chatid"
+                      class="auth-input"
+                      placeholder="e.g. 7154042532 or -100123456789"
+                    />
+                  </div>
+                </div>
+
+                <div class="feedback-config-actions">
+                  <label class="checkbox-label">
+                    <input type="checkbox" id="fb-bot-enabled" />
+                    <span>Enable Telegram forwarding for incoming feedback</span>
+                  </label>
+                  <div class="btn-group">
+                    <button type="button" class="btn-secondary" id="btn-test-fb-bot">
+                      🔔 Send Test Feedback
+                    </button>
+                    <button type="submit" class="btn-orange" id="btn-save-fb-config">
+                      💾 Save Config
+                    </button>
+                  </div>
+                </div>
+                <div id="fb-config-status" class="fb-config-status" style="display: none;"></div>
+              </form>
+            </div>
+
+            <div class="white-card feedback-inbox-card">
+              <div class="alert-bots-header">
+                <div class="bots-header-title">
+                  <div class="bots-icon-box" style="background: #e0f2fe; color: #0284c7; border-color: #bae6fd;">📥</div>
+                  <div>
+                    <h3 class="bots-heading">Feedback Submissions Inbox</h3>
+                    <span class="bots-sub" id="fb-inbox-summary">0 recent submissions</span>
+                  </div>
+                </div>
+                <button type="button" class="btn-secondary" id="btn-refresh-feedback">
+                  🔄 Refresh
+                </button>
+              </div>
+
+              <div class="feedback-list" id="feedback-list">
+                <div class="empty-bots-note">Loading feedback submissions...</div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4C. AI & OPENROUTER SECTION -->
+          <section id="section-ai" class="admin-section" style="display: none;">
+            <div class="ai-grid-2col">
+              <!-- Left: OpenRouter Keys Panel -->
+              <div class="white-card ai-panel-card">
+                <div class="alert-bots-header">
+                  <div class="bots-header-title">
+                    <div class="bots-icon-box" style="background: var(--primary-tint); color: var(--primary); border-color: var(--primary-border);">🔑</div>
+                    <div>
+                      <h3 class="bots-heading">OpenRouter API Keys</h3>
+                      <span class="bots-sub" id="ai-keys-summary">0 keys configured in Vault KV</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="ai-bulk-keys">Add OpenRouter Keys (one per line or comma-separated)</label>
+                  <textarea
+                    id="ai-bulk-keys"
+                    class="key-textarea ai-keys-textarea"
+                    rows="3"
+                    placeholder="sk-or-v1-...&#10;sk-or-v1-..."
+                  ></textarea>
+                  <button type="button" class="btn-orange" id="btn-ai-add-keys">
+                    ➕ Add OpenRouter Keys
+                  </button>
+                </div>
+
+                <div class="ai-keys-list" id="ai-keys-list">
+                  <div class="empty-bots-note">No OpenRouter keys configured yet.</div>
+                </div>
+              </div>
+
+              <!-- Right: Selected Models & Fallback Order -->
+              <div class="white-card ai-panel-card">
+                <div class="alert-bots-header">
+                  <div class="bots-header-title">
+                    <div class="bots-icon-box" style="background: #e0f2fe; color: #0284c7; border-color: #bae6fd;">🧠</div>
+                    <div>
+                      <h3 class="bots-heading">Active Models & Fallback Order</h3>
+                      <span class="bots-sub">Tried top-to-bottom across available keys</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="ai-models-list" id="ai-models-list">
+                  <div class="empty-bots-note">No models selected. Pick from Free Models below or add a custom ID.</div>
+                </div>
+
+                <div class="ai-custom-model-row">
+                  <input
+                    type="text"
+                    id="ai-custom-model-input"
+                    class="auth-input"
+                    placeholder="Add custom model ID (e.g. google/gemma-3-12b-it:free)"
+                  />
+                  <button type="button" class="btn-secondary" id="btn-ai-add-custom-model">➕ Add</button>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="ai-paid-fallback-input">Paid Fallback Model (Optional)</label>
+                  <input
+                    type="text"
+                    id="ai-paid-fallback-input"
+                    class="auth-input"
+                    placeholder="e.g. google/gemini-2.0-flash-lite-001"
+                  />
+                </div>
+
+                <label class="checkbox-label">
+                  <input type="checkbox" id="ai-auto-discover-checkbox" checked />
+                  <span>Auto-discover <code>:free</code> backup models if configured models fail</span>
+                </label>
+
+                <div class="feedback-config-actions">
+                  <button type="button" class="btn-secondary" id="btn-ai-test-proxy">
+                    ⚡ Test AI Proxy
+                  </button>
+                  <button type="button" class="btn-orange" id="btn-ai-save-config">
+                    💾 Save OpenRouter Config
+                  </button>
+                </div>
+                <div id="ai-config-status" class="fb-config-status" style="display: none;"></div>
+              </div>
+            </div>
+
+            <!-- Live Free Models Picker -->
+            <div class="white-card ai-panel-card">
+              <div class="alert-bots-header">
+                <div class="bots-header-title">
+                  <div class="bots-icon-box" style="background: var(--success-bg); color: var(--success); border-color: var(--success-border);">🆓</div>
+                  <div>
+                    <h3 class="bots-heading">Live OpenRouter Free Models Picker</h3>
+                    <span class="bots-sub" id="ai-free-models-summary">Click "Fetch Free Models" to browse live :free models</span>
+                  </div>
+                </div>
+                <button type="button" class="btn-secondary" id="btn-ai-fetch-free">
+                  🔄 Fetch Free Models
+                </button>
+              </div>
+
+              <input
+                type="search"
+                id="ai-free-search-input"
+                class="auth-input"
+                placeholder="Filter free models by name or ID (e.g. gemma, llama, mistral, qwen)..."
+              />
+
+              <div class="ai-free-checklist" id="ai-free-models-list">
+                <div class="empty-bots-note">Click <b>"🔄 Fetch Free Models"</b> to load available free models from OpenRouter.</div>
               </div>
             </div>
           </section>
