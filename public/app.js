@@ -873,6 +873,20 @@ function renderFeedbackInbox(items) {
         );
       }
 
+      const thumbsHtml =
+        Array.isArray(item.images) && item.images.length > 0
+          ? `<div class="feedback-thumbs-row">${item.images
+              .map((img, idx) => {
+                const src = typeof img === 'string' ? img : img?.dataUrl;
+                const label = (typeof img === 'object' && img?.name) || `Screenshot ${idx + 1}`;
+                if (typeof src === 'string' && src.startsWith('data:image/')) {
+                  return `<a href="${escapeHtml(src)}" target="_blank" rel="noopener noreferrer" class="feedback-thumb-link" title="${escapeHtml(label)}"><img src="${escapeHtml(src)}" alt="${escapeHtml(label)}" class="feedback-thumb-img" /></a>`;
+                }
+                return `<span class="tag-meta">🖼️ ${escapeHtml(label)}</span>`;
+              })
+              .join('')}</div>`
+          : '';
+
       return `
       <div class="feedback-item">
         <div class="feedback-item-head">
@@ -883,6 +897,7 @@ function renderFeedbackInbox(items) {
           <span class="feedback-time">${escapeHtml(timeStr)}</span>
         </div>
         <div class="feedback-message">${escapeHtml(item.message || '')}</div>
+        ${thumbsHtml}
         ${metaParts.length > 0 ? `<div class="feedback-meta-row">${metaParts.join('')}</div>` : ''}
       </div>
     `;
@@ -1763,6 +1778,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const enabled = Boolean(document.getElementById('fb-bot-enabled')?.checked);
       const saveBtnFb = document.getElementById('btn-save-fb-config');
 
+      if (!botToken || !chatId) {
+        showFeedbackConfigStatus('❌ Bot Token and Chat ID are both required.', false);
+        return;
+      }
+
       if (saveBtnFb) {
         saveBtnFb.textContent = 'Saving...';
         saveBtnFb.disabled = true;
@@ -1796,6 +1816,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnTestFbBot = document.getElementById('btn-test-fb-bot');
   if (btnTestFbBot) {
     btnTestFbBot.addEventListener('click', async () => {
+      const botToken = (document.getElementById('fb-bot-token')?.value || '').trim();
+      const chatId = (document.getElementById('fb-bot-chatid')?.value || '').trim();
+
       btnTestFbBot.textContent = '🔔 Sending...';
       btnTestFbBot.disabled = true;
       showFeedbackConfigStatus('', true);
@@ -1804,6 +1827,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const res = await authFetch('/api/feedback/test', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ botToken, chatId }),
         });
         const json = await res.json();
         if (json.ok) {

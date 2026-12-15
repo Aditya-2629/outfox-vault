@@ -190,14 +190,21 @@ const DEFAULT_VAULT = {
   },
 };
 
-// In-memory fallback if KV binding is not provisioned
+// In-memory fallback + 60s same-isolate write-through cache (prevents Cloudflare KV eventual-consistency stale reads)
 const memoryStore = new Map();
+const recentKvWrites = new Map();
+const KV_WRITE_CACHE_MS = 60 * 1000;
 
 // =========================================================================
 // 2. STORAGE LAYER (Workers KV with First-Read Seeding)
 // =========================================================================
 
 async function getKV(env, key, defaultValue) {
+  const recent = recentKvWrites.get(key);
+  if (recent && Date.now() - recent.at < KV_WRITE_CACHE_MS) {
+    return JSON.parse(JSON.stringify(recent.value));
+  }
+
   if (env && env.VAULT_KV) {
     try {
       const val = await env.VAULT_KV.get(key, 'json');
@@ -221,15 +228,13 @@ async function getKV(env, key, defaultValue) {
 }
 
 async function putKV(env, key, value) {
+  const cloned = JSON.parse(JSON.stringify(value));
+  memoryStore.set(key, cloned);
+  recentKvWrites.set(key, { value: cloned, at: Date.now() });
+
   if (env && env.VAULT_KV) {
-    try {
-      await env.VAULT_KV.put(key, JSON.stringify(value));
-      return;
-    } catch (err) {
-      console.error(`[KV Error] put ${key}:`, err.message);
-    }
+    await env.VAULT_KV.put(key, JSON.stringify(value));
   }
-  memoryStore.set(key, JSON.parse(JSON.stringify(value)));
 }
 
 async function getEndpointsRegistry(env) {
@@ -902,10 +907,34 @@ async function getFeedbackConfig(env) {
   };
 }
 
+function normalizeFeedbackImages(rawImages) {
+  if (!Array.isArray(rawImages)) return [];
+  const out = [];
+  for (let i = 0; i < rawImages.length && out.length < 4; i++) {
+    const item = rawImages[i];
+    let dataUrl = '';
+    let name = `screenshot_${out.length + 1}`;
+    if (typeof item === 'string') {
+      dataUrl = item.trim();
+    } else if (item && typeof item === 'object') {
+      const candidate = item.dataUrl || item.data || item.url || item.base64;
+      if (typeof candidate === 'string') dataUrl = candidate.trim();
+      if (typeof item.name === 'string' && item.name.trim()) {
+        name = item.name.trim().slice(0, 80);
+      }
+    }
+    if (dataUrl) {
+      out.push({ dataUrl, name });
+    }
+  }
+  return out;
+}
+
 function base64ToImageBlob(input) {
-  if (!input || typeof input !== 'string') return null;
+  const rawStr = typeof input === 'string' ? input : input?.dataUrl;
+  if (!rawStr || typeof rawStr !== 'string') return null;
   let mime = 'image/png';
-  let b64 = input.trim();
+  let b64 = rawStr.trim();
   const match = b64.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
   if (match) {
     mime = match[1].toLowerCase();
@@ -919,9 +948,11 @@ function base64ToImageBlob(input) {
       bytes[i] = binary.charCodeAt(i);
     }
     const ext = mime.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'png';
+    const rawName = typeof input === 'object' && input?.name ? input.name : `feedback.${ext}`;
     return {
       blob: new Blob([bytes], { type: mime }),
       ext,
+      name: rawName,
     };
   } catch {
     return null;
@@ -951,14 +982,14 @@ function formatFeedbackText(record, maxLen = 4000) {
   return `${full.slice(0, maxLen - 3)}...`;
 }
 
-async function sendFeedbackToTelegram(env, record, rawImages = []) {
+async function sendFeedbackToTelegram(env, record, rawImages = [], overrideConfig = null) {
   try {
-    const cfg = await getFeedbackConfig(env);
+    const cfg = overrideConfig || (await getFeedbackConfig(env));
     if (!cfg.botToken || !cfg.chatId) {
-      return { ok: false, error: 'Feedback Bot Token and Chat ID are not configured.' };
+      return { ok: false, status: 400, error: 'Feedback Bot Token and Chat ID are not configured.' };
     }
     if (!cfg.enabled) {
-      return { ok: false, error: 'Feedback Bot is currently disabled.' };
+      return { ok: false, status: 400, error: 'Feedback Bot is currently disabled.' };
     }
 
     const baseUrl = `https://api.telegram.org/bot${cfg.botToken}`;
@@ -1007,15 +1038,16 @@ async function sendFeedbackToTelegram(env, record, rawImages = []) {
 
     const tgJson = await tgRes.json().catch(() => ({}));
     if (tgRes.ok && tgJson.ok !== false) {
-      return { ok: true, telegram: tgJson.result || null };
+      return { ok: true, status: tgRes.status, telegram: tgJson.result || null };
     }
     return {
       ok: false,
-      error: tgJson?.description || `Telegram API HTTP ${tgRes.status}`,
+      status: tgRes.status,
+      error: `Telegram HTTP ${tgRes.status}: ${tgJson?.description || 'Unknown Telegram API error'}`,
     };
   } catch (err) {
     console.error('[Feedback Telegram Dispatch Error]', err.message);
-    return { ok: false, error: err.message };
+    return { ok: false, status: 500, error: err.message };
   }
 }
 
@@ -1231,9 +1263,14 @@ export default {
           memoryStore.set(rlKey, rlRecord);
         }
 
-        const images = Array.isArray(payload.images)
-          ? payload.images.filter((img) => typeof img === 'string' && img.trim()).slice(0, 4)
-          : [];
+        const normalizedImages = normalizeFeedbackImages(payload.images);
+        const storedPreviews = normalizedImages.map((img) => ({
+          name: img.name,
+          dataUrl:
+            img.dataUrl.startsWith('data:image/') && img.dataUrl.length <= 450000
+              ? img.dataUrl
+              : null,
+        }));
 
         const id = `fb_${now}_${Math.random().toString(36).slice(2, 8)}`;
         const feedbackRecord = {
@@ -1248,16 +1285,17 @@ export default {
           pageUrl: typeof payload.pageUrl === 'string' ? payload.pageUrl.trim().slice(0, 500) : null,
           platform: typeof payload.platform === 'string' ? payload.platform.trim().slice(0, 80) : null,
           meta: payload.meta && typeof payload.meta === 'object' ? payload.meta : null,
-          imageCount: images.length,
+          imageCount: normalizedImages.length,
+          images: storedPreviews,
           clientId: userIdentifier,
         };
 
         await putKV(env, `feedback:${now}:${id}`, feedbackRecord);
 
         if (ctx && typeof ctx.waitUntil === 'function') {
-          ctx.waitUntil(sendFeedbackToTelegram(env, feedbackRecord, images));
+          ctx.waitUntil(sendFeedbackToTelegram(env, feedbackRecord, normalizedImages));
         } else {
-          sendFeedbackToTelegram(env, feedbackRecord, images).catch(() => {});
+          sendFeedbackToTelegram(env, feedbackRecord, normalizedImages).catch(() => {});
         }
 
         return jsonResponse({ ok: true, id });
@@ -2004,6 +2042,13 @@ export default {
           const nextEnabled =
             payload.enabled !== undefined ? Boolean(payload.enabled) : existing.enabled;
 
+          if (!nextToken || !nextChatId) {
+            return jsonResponse(
+              { ok: false, error: 'Bot Token and Chat ID are required.' },
+              400
+            );
+          }
+
           const nextConfig = {
             botToken: nextToken,
             chatId: nextChatId,
@@ -2028,7 +2073,9 @@ export default {
       // --- G. Feedback Inbox (GET /api/feedback) & Test Dispatch (POST /api/feedback/test) ---
       if (pathname === '/api/feedback' && method === 'GET') {
         try {
-          let items = [];
+          const itemsById = new Map();
+          const now = Date.now();
+
           if (env && env.VAULT_KV) {
             const listed = await env.VAULT_KV.list({ prefix: 'feedback:', limit: 1000 });
             const keys = (listed?.keys || [])
@@ -2038,17 +2085,30 @@ export default {
             const fetched = await Promise.all(
               keys.map((k) => env.VAULT_KV.get(k, 'json').catch(() => null))
             );
-            items = fetched.filter(Boolean);
+            for (const item of fetched) {
+              if (item && item.id) itemsById.set(item.id, item);
+            }
           } else {
             for (const [k, v] of memoryStore.entries()) {
-              if (k.startsWith('feedback:') && v) items.push(v);
+              if (k.startsWith('feedback:') && v && v.id) itemsById.set(v.id, v);
             }
-            items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-            items = items.slice(0, 50);
           }
 
-          items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-          return jsonResponse({ ok: true, items: items.slice(0, 50) });
+          // Overlay recent same-isolate writes so new submissions appear immediately before KV list propagation
+          for (const [k, entry] of recentKvWrites.entries()) {
+            if (
+              k.startsWith('feedback:') &&
+              entry?.value?.id &&
+              now - entry.at < KV_WRITE_CACHE_MS
+            ) {
+              itemsById.set(entry.value.id, entry.value);
+            }
+          }
+
+          const items = Array.from(itemsById.values())
+            .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
+            .slice(0, 50);
+          return jsonResponse({ ok: true, items });
         } catch (err) {
           return jsonResponse({ ok: false, error: err.message }, 500);
         }
@@ -2056,6 +2116,22 @@ export default {
 
       if (pathname === '/api/feedback/test' && method === 'POST') {
         try {
+          const payload = await parseJsonBody(request);
+          const savedCfg = await getFeedbackConfig(env);
+          const rawToken = typeof payload.botToken === 'string' ? payload.botToken.trim() : '';
+          const rawChatId = payload.chatId !== undefined ? String(payload.chatId).trim() : '';
+
+          const effectiveToken =
+            rawToken && !rawToken.includes('••••') ? rawToken : savedCfg.botToken;
+          const effectiveChatId = rawChatId || savedCfg.chatId;
+          const hasInlineCreds = Boolean((rawToken && !rawToken.includes('••••')) || rawChatId);
+
+          const effectiveCfg = {
+            botToken: effectiveToken,
+            chatId: effectiveChatId,
+            enabled: hasInlineCreds ? true : savedCfg.enabled,
+          };
+
           const now = Date.now();
           const testRecord = {
             id: `fb_test_${now}`,
@@ -2069,7 +2145,7 @@ export default {
             platform: 'Admin Panel',
             meta: null,
           };
-          const result = await sendFeedbackToTelegram(env, testRecord, []);
+          const result = await sendFeedbackToTelegram(env, testRecord, [], effectiveCfg);
           return jsonResponse(result, result.ok ? 200 : 400);
         } catch (err) {
           return jsonResponse({ ok: false, error: err.message }, 500);
